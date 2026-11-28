@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.6.8",
+  "version": "0.6.9",
   "private": true,
   "type": "module",
   "scripts": {
@@ -45,8 +45,17 @@
       "repo": "ai-tee"
     },
     "nsis": {
-      "oneClick": true,
-      "perMachine": false
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "include": "installer.nsh",
+      "installerLanguages": [
+        "en_US",
+        "de_DE",
+        "ru_RU",
+        "zh_CN"
+      ]
     }
   }
 }

@@ -337,7 +337,7 @@ app.whenReady().then(async () => {
     if (closing) return;
     closing = true;
     await stop();
-    autoUpdater.quitAndInstall(false, true);
+    autoUpdater.quitAndInstall(true, true);
   });
   ipcMain.handle('disconnect', event => { if (trusted(event)) return stop(); });
   window.on('close', event => {
