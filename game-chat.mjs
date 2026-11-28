@@ -8,8 +8,8 @@ export function gameServerAnswer(question, authorId, players) {
     return shown ? (ru ? 'Вижу ' : 'Visible players ') + names.length + ': ' + shown +
       (names.length > 8 ? ' +' + (names.length - 8) : '') : ru ? 'Не вижу игроков.' : 'No players visible.';
   }
-  const own = /^(?:какой у меня скин|мой скин|what(?:'s| is) my skin|my skin)[?!]*$/iu.test(question);
-  const named = /^(?:какой скин у|skin of|what(?:'s| is) the skin of)\s+(.+)$/iu.exec(question)?.[1]?.trim();
+  const own = /^(?:какой у меня скин|мой скин|какие (?:у меня цвета(?: скина)?|цвета у моего скина)|what(?:'s| is) my skin|my skin(?: colors?)?|what are my skin colors?)[?!]*$/iu.test(question);
+  const named = /^(?:какой скин у|(?:какие )?цвета (?:у скина|скина|у)|skin (?:colors? )?of|what(?:'s| is) the skin of|what are the skin colors? of)\s+(.+)$/iu.exec(question)?.[1]?.trim();
   if (!own && !named) return null;
   const explicit = named?.match(/^["«“](.+)["»”][?!]*$/u)?.[1];
   const matches = own ? players.filter(player => player.id === authorId)
