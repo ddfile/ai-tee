@@ -1,15 +1,43 @@
 const limit = 124;
 
-export function gameServerAnswer(question, authorId, players) {
+export function gameWhisperLine(name, text) {
+  const target = name.replace(/["\\]/g, '\\$&');
+  const prefix = `/w "${target}" `;
+  const content = text.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  if (!name || !content || /[\u0000-\u001f\u007f]/.test(name)) return '';
+  const room = limit - [...prefix].length;
+  return room > 0 ? prefix + [...content].slice(0, room).join('') : '';
+}
+
+export function gameServerAnswer(question, authorId, players, mapName) {
   const ru = /\p{Script=Cyrillic}/u.test(question);
-  if (/^(?:кто (?:сейчас )?на сервере|игроки на сервере|(?:who(?:'s| is) (?:on|in) (?:this|the) server|(?:online )?players))[?!]*$/iu.test(question)) {
+  const zh = /\p{Script=Han}/u.test(question);
+  const de = /^(?:mein|welch|was|wer|skinfarben|clan von)/iu.test(question);
+  const local = (en, russian, german, chinese) => zh ? chinese : ru ? russian : de ? german : en;
+  const deMap = /^(?:auf welcher (?:map|karte) (?:sind wir|bin ich)|welche (?:map|karte) spielen wir(?: gerade)?|aktuelle (?:map|karte))[?!]*$/iu.test(question);
+  const zhMap = /^(?:我们现在在哪张地图|我们在哪张地图|现在(?:是)?哪张地图|当前地图)[?？!！]*$/u.test(question);
+  const ruMap = /^(?:на какой карте (?:мы|я)(?: (?:сейчас|щас))?(?: (?:нахожусь|находимся|играю|играем))?|какая (?:сейчас|щас) карта|текущая карта)[?!]*$/iu.test(question);
+  const enMap = /^(?:what(?:'s| is) the (?:current )?map|what map (?:are we on|am i on|are we playing)|current map)[?!]*$/iu.test(question);
+  if (deMap || zhMap || ruMap || enMap) {
+    const [label, missing] = deMap ? ['Aktuelle Map', 'Der Server hat noch keinen Mapnamen gemeldet.'] :
+      zhMap ? ['当前地图', '服务器尚未报告地图名称。'] :
+      ruMap ? ['Текущая карта', 'Сервер пока не сообщил название карты.'] :
+      ['Current map', 'The server has not reported its map yet.'];
+    return mapName ? label + ': ' + mapName : missing;
+  }
+  if (/^(?:кто (?:сейчас )?на сервере|игроки на сервере|who(?:'s| is) (?:on|in) (?:this|the) server|(?:online )?players|wer ist (?:gerade )?auf dem server|服务器上有谁)[?？!！]*$/iu.test(question)) {
     const names = players.map(player => player.name).filter(name => typeof name === 'string' && name.trim());
     const shown = names.slice(0, 8).join(', ');
-    return shown ? (ru ? 'Вижу ' : 'Visible players ') + names.length + ': ' + shown +
-      (names.length > 8 ? ' +' + (names.length - 8) : '') : ru ? 'Не вижу игроков.' : 'No players visible.';
+    return shown ? local('Visible players ', 'Вижу ', 'Sichtbare Spieler ', '可见玩家 ') + names.length + ': ' + shown +
+      (names.length > 8 ? ' +' + (names.length - 8) : '') : local('No players visible.', 'Не вижу игроков.', 'Keine Spieler sichtbar.', '当前没有可见玩家。');
   }
-  const own = /^(?:какой у меня скин|мой скин|какие (?:у меня цвета(?: скина)?|цвета у моего скина)|what(?:'s| is) my skin|my skin(?: colors?)?|what are my skin colors?)[?!]*$/iu.test(question);
-  const named = /^(?:какой скин у|(?:какие )?цвета (?:у скина|скина|у)|skin (?:colors? )?of|what(?:'s| is) the skin of|what are the skin colors? of)\s+(.+)$/iu.exec(question)?.[1]?.trim();
+  const ownClan = /^(?:какой у меня клан|мой клан|what(?:'s| is) my clan|my clan|mein clan|was ist mein clan|我的战队)[?？!！]*$/iu.test(question);
+  const namedClan = /^(?:какой клан у|клан игрока|clan of|what(?:'s| is) the clan of|clan von|welchen clan hat)\s+(.+)$/iu.exec(question)?.[1]?.trim() ||
+    /^(.+?)\s*的战队[?？!！]*$/u.exec(question)?.[1]?.trim();
+  const clan = ownClan || Boolean(namedClan);
+  const own = ownClan || /^(?:какой у меня скин|мой скин|какие (?:у меня цвета(?: скина)?|цвета у моего скина)|what(?:'s| is) my skin|my skin(?: colors?)?|what are my skin colors?|mein skin|meine skinfarben|welchen skin habe ich|我的皮肤(?:颜色)?)[?？!！]*$/iu.test(question);
+  const named = namedClan || /^(?:какой скин у|(?:какие )?цвета (?:у скина|скина|у)|skin (?:colors? )?of|what(?:'s| is) the skin of|what are the skin colors? of|skinfarben von|welchen skin hat)\s+(.+)$/iu.exec(question)?.[1]?.trim()
+    || /^(.+?)\s*的皮肤(?:颜色)?[?？!！]*$/u.exec(question)?.[1]?.trim();
   if (!own && !named) return null;
   const explicit = named?.match(/^["«“](.+)["»”][?!]*$/u)?.[1];
   const matches = own ? players.filter(player => player.id === authorId)
@@ -17,13 +45,17 @@ export function gameServerAnswer(question, authorId, players) {
   if (!own && !explicit && !matches.length && /\?$/.test(named)) {
     matches.push(...players.filter(player => player.name === named.slice(0, -1).trim()));
   }
-  if (matches.length > 1) return ru ? 'Вижу несколько игроков с таким ником.' : 'Multiple visible players have that nickname.';
+  if (matches.length > 1) return local('Multiple visible players have that nickname.', 'Вижу несколько игроков с таким ником.', 'Mehrere sichtbare Spieler haben diesen Namen.', '有多位可见玩家使用此昵称。');
   const player = matches[0];
-  if (!player?.skin) return ru ? 'Не вижу данные скина этого игрока.' : 'I cannot see skin data for that player.';
+  if (clan) {
+    if (typeof player?.clan !== 'string') return local('I cannot see clan data for that player.', 'Не вижу данные клана этого игрока.', 'Der Clan dieses Spielers ist nicht sichtbar.', '看不到该玩家的战队信息。');
+    return player.name + local(' · clan: ', ' · клан: ', ' · Clan: ', ' · 战队：') + (player.clan || local('none', 'не указан', 'keiner', '无'));
+  }
+  if (!player?.skin) return local('I cannot see skin data for that player.', 'Не вижу данные скина этого игрока.', 'Der Skin dieses Spielers ist nicht sichtbar.', '看不到该玩家的皮肤信息。');
   const colors = player.use_custom_color && Number.isInteger(player.color_body) && Number.isInteger(player.color_feet)
-    ? (ru ? `тело ${player.color_body >>> 0}, ноги ${player.color_feet >>> 0}` : `body ${player.color_body >>> 0}, feet ${player.color_feet >>> 0}`)
-    : player.use_custom_color ? (ru ? 'цвета недоступны' : 'colors unavailable')
-      : (ru ? 'цвета скина по умолчанию' : 'default skin colors');
+    ? local('body ', 'тело ', 'Körper ', '身体 ') + (player.color_body >>> 0) + local(', feet ', ', ноги ', ', Füße ', '，脚 ') + (player.color_feet >>> 0)
+    : player.use_custom_color ? local('colors unavailable', 'цвета недоступны', 'Farben nicht verfügbar', '颜色不可用')
+      : local('default skin colors', 'цвета скина по умолчанию', 'Standardfarben des Skins', '皮肤默认颜色');
   return `${own ? '' : player.name + ' · '}${player.skin} · ${colors}`;
 }
 
@@ -36,18 +68,18 @@ function splitAtWord(text, size) {
   return [first, text.slice(first.length).trimStart()];
 }
 
-export function gameChatLines(nickname, reply) {
+export function gameChatLines(nickname, reply, budget = limit) {
   const text = String(reply || '')
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, '$1')
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
   if (!text) return [];
   const prefix = nickname + ': ';
-  const size = limit - [...prefix].length;
+  const size = budget - [...prefix].length;
   const [first, rest] = splitAtWord(text, size);
   if (!rest) return [prefix + first];
   const continuation = '↳ ';
-  const room = limit - [...continuation].length;
+  const room = budget - [...continuation].length;
   if ([...rest].length <= room) return [prefix + first, continuation + rest];
   const [second] = splitAtWord(rest, room - 1);
   return [prefix + first, continuation + second + '…'];

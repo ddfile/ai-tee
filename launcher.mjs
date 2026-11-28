@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, gameServerAnswer, readGameTimer } from './game-chat.mjs';
+import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer } from './game-chat.mjs';
 import { trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
@@ -97,7 +97,10 @@ async function connect(address, password, code, ownerNickname, guests) {
         }
       }
     }, 300000);
-    const client = active.client = new tw.Client(ip, port, identity.name, {identity,password});
+    const client = active.client = new tw.Client(ip, port, identity.name, {
+      identity, password, ddnet_version: { version: 19000, release_version: '19.0.0' },
+    });
+    client.on('map_change', ({ map_name }) => { active.mapName = map_name; });
     client.on('connected', () => {
       if (session !== active || active.stopping) return;
       clearTimeout(active.timeout);
@@ -140,18 +143,35 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const {team,client_id,message,author} = event;
-      if (session !== active || active.stopping || !active.online || team !== 0 || client_id < 0 ||
+      const whisper = team === 3;
+      if (session !== active || active.stopping || !active.online || (team !== 0 && !whisper) || client_id < 0 ||
           (active.ownerState && active.ownerState() !== 'present') ||
-          author?.PlayerInfo?.local || !/^AI Tee:\s*\S/i.test(message)) return;
+          author?.PlayerInfo?.local || (!whisper && !/^AI Tee:\s*\S/i.test(message))) return;
       const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
       if (!name || Date.now() - (active.lastReply || 0) < 4500) return;
       const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
-      if (active.pending) return;
+      if (!question || active.pending) return;
       const nickname = name.replace(/^\/+/, '') || 'Player';
+      const conversationKey = whisper ? 'whisper:' + client_id : client_id;
+      const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
+      const formatReply = text => gameChatLines(nickname, text, replyBudget);
+      const say = text => {
+        if (!whisper) {
+          client.game.Say(text);
+          return;
+        }
+        const snapshot = client.SnapshotUnpacker;
+        const matches = snapshot.AllObjPlayerInfo.filter(player =>
+          snapshot.getObjClientInfo(player.client_id)?.name === name);
+        if (matches.length !== 1 || matches[0].client_id !== client_id) return;
+        const prefix = nickname + ': ';
+        const line = gameWhisperLine(name, text.startsWith(prefix) ? text.slice(prefix.length) : text);
+        if (line) client.game.Say(line);
+      };
       const accessQuestion = /^(?:access|доступ|why.*(?:answer|respond|ignor)|почему.*(?:отвеч|игнор))/iu.test(question);
       if (accessQuestion) {
         active.lastReply = Date.now();
-        client.game.Say(nickname + (/\p{Script=Cyrillic}/u.test(question) ?
+        say(nickname + (/\p{Script=Cyrillic}/u.test(question) ?
           ': Запросы тратят лимит. Вступи в Discord DDFile и укажи игровой ник: ddfile.tw' :
           ': Questions use quota. Join DDFile Discord and match your in-game nickname. See ddfile.tw.'));
         return;
@@ -161,7 +181,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         const help = /\p{Script=Cyrillic}/u.test(question)
           ? 'мой скин, кто на сервере?, таймер на минуту, новая тема. «неверный ответ» — о последнем ответе тебе.'
           : 'my skin, who is on the server?, timer 1 minute, reset. report flags my last reply to you.';
-        client.game.Say(gameChatLines(nickname, help)[0]);
+        say(formatReply(help)[0]);
         return;
       }
       if (!active.nicks.has(name)) return;
@@ -169,18 +189,18 @@ async function connect(address, password, code, ownerNickname, guests) {
       const visiblePlayers = snapshot.AllObjPlayerInfo.filter(player => !player.local)
         .map(player => ({ ...snapshot.getObjClientInfo(player.client_id), id: player.client_id }))
         .filter(player => typeof player.name === 'string' && player.name.trim());
-      const serverAnswer = gameServerAnswer(question, client_id, visiblePlayers);
+      const serverAnswer = gameServerAnswer(question, client_id, visiblePlayers, active.mapName);
       if (serverAnswer) {
-        const previous = active.conversations.get(client_id);
+        const previous = active.conversations.get(conversationKey);
         if (previous?.name === name) delete previous.feedbackReceipt;
         active.lastReply = Date.now();
-        client.game.Say(gameChatLines(nickname, serverAnswer)[0]);
+        say(formatReply(serverAnswer)[0]);
         return;
       }
       if (/^(?:reset|new topic|новая тема|сбрось контекст)[.!?]*$/iu.test(question)) {
-        active.conversations.delete(client_id);
+        active.conversations.delete(conversationKey);
         active.lastReply = Date.now();
-        client.game.Say(nickname + (/\p{Script=Cyrillic}/u.test(question)
+        say(nickname + (/\p{Script=Cyrillic}/u.test(question)
           ? ': Начинаем новую тему.' : ': Ready for a new topic.'));
         return;
       }
@@ -188,7 +208,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (timer) {
         active.lastReply = Date.now();
         const russian = timer.language === 'ru';
-        const key = client_id;
+        const key = conversationKey;
         let previous = active.playerTimers.get(key);
         if (previous && previous.name !== name) {
           clearTimeout(previous.handle);
@@ -196,7 +216,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           previous = undefined;
         }
         if (timer.action) {
-          const reply = (ru, en) => client.game.Say(nickname + ': ' + (russian ? ru : en));
+          const reply = (ru, en) => say(nickname + ': ' + (russian ? ru : en));
           if (!previous) reply('нет активного таймера.', 'no active timer.');
           else if (timer.action === 'cancel') {
             clearTimeout(previous.handle);
@@ -210,7 +230,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           return;
         }
         if (timer.seconds < 1 || timer.seconds > 3600 || (!previous && active.playerTimers.size >= 8)) {
-          client.game.Say(nickname + (russian ? ': таймер от 1 с до 60 мин, до 8 таймеров на сервер.' :
+          say(nickname + (russian ? ': таймер от 1 с до 60 мин, до 8 таймеров на сервер.' :
             ': timers run from 1 s to 60 min, up to 8 active timers.'));
           return;
         }
@@ -231,26 +251,26 @@ async function connect(address, password, code, ownerNickname, guests) {
           }
           active.playerTimers.delete(key);
           active.lastReply = Date.now();
-          client.game.Say(nickname + (russian ? ': время вышло!' : ': time is up!'));
+          say(nickname + (russian ? ': время вышло!' : ': time is up!'));
         };
         running.handle = setTimeout(notify, timer.seconds * 1000);
         active.playerTimers.set(key, running);
-        client.game.Say(nickname + (russian ? ': таймер запущен.' : ': timer started.'));
+        say(nickname + (russian ? ': таймер запущен.' : ': timer started.'));
         return;
       }
       const now = Date.now();
-      const saved = active.conversations.get(client_id);
+      const saved = active.conversations.get(conversationKey);
       const context = saved?.name === name && now - saved.at < 600000 ? saved : { name, history: [], dialogue: null };
       const remember = (reply, dialogue = null) => {
         const history = [...context.history, {role:'user',content:question}, {role:'assistant',content:reply.slice(0,500)}].slice(-4);
-        active.conversations.set(client_id, { name, history, dialogue, at: Date.now() });
+        active.conversations.set(conversationKey, { name, history, dialogue, at: Date.now() });
       };
       if (!active.greetedRudra && name === 'Rudra' && guests.includes(name) && /^(?:привет|здравствуй|hi|hello|hey)[.!?]*$/iu.test(question)) {
         const reply = 'Привет! Можем поговорить о влиянии творчества Гейне на русскую поэзию?';
         active.greetedRudra = true;
         active.lastReply = now;
         remember(reply);
-        client.game.Say(gameChatLines(nickname, reply)[0]);
+        say(formatReply(reply)[0]);
         return;
       }
       const report = /^(?:report|неверный ответ)[.!?]*$/iu.test(question);
@@ -275,23 +295,23 @@ async function connect(address, password, code, ownerNickname, guests) {
         const data = await response.json();
         if (response.status === 403 && data.error === 'ddfile_nickname_required') return;
         if (!response.ok) {
-          client.game.Say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
+          say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
           return;
         }
-        const [first, second] = gameChatLines(nickname, data.reply);
+        const [first, second] = formatReply(data.reply);
         if (first) {
           if (!report) {
             remember([first.slice(nickname.length + 2), second?.replace(/^↳ /, '')].filter(Boolean).join(' '), data.dialogue);
-            active.conversations.get(client_id).feedbackReceipt = data.feedbackReceipt;
+            active.conversations.get(conversationKey).feedbackReceipt = data.feedbackReceipt;
           }
           active.lastReply = Date.now();
-          client.game.Say(first);
+          say(first);
         }
         if (second) {
           active.lastReply = Date.now() + 4500;
           active.replyTimer = setTimeout(() => {
             if (session === active && !active.stopping && (!active.ownerState || active.ownerState() === 'present')) {
-              client.game.Say(second);
+              say(second);
             }
           }, 4500);
         }
