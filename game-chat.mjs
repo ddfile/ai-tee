@@ -1,5 +1,32 @@
 const limit = 124;
 
+export function gameServerAnswer(question, authorId, players) {
+  const ru = /\p{Script=Cyrillic}/u.test(question);
+  if (/^(?:кто (?:сейчас )?на сервере|игроки на сервере|(?:who(?:'s| is) (?:on|in) (?:this|the) server|(?:online )?players))[?!]*$/iu.test(question)) {
+    const names = players.map(player => player.name).filter(name => typeof name === 'string' && name.trim());
+    const shown = names.slice(0, 8).join(', ');
+    return shown ? (ru ? 'Вижу ' : 'Visible players ') + names.length + ': ' + shown +
+      (names.length > 8 ? ' +' + (names.length - 8) : '') : ru ? 'Не вижу игроков.' : 'No players visible.';
+  }
+  const own = /^(?:какой у меня скин|мой скин|what(?:'s| is) my skin|my skin)[?!]*$/iu.test(question);
+  const named = /^(?:какой скин у|skin of|what(?:'s| is) the skin of)\s+(.+)$/iu.exec(question)?.[1]?.trim();
+  if (!own && !named) return null;
+  const explicit = named?.match(/^["«“](.+)["»”][?!]*$/u)?.[1];
+  const matches = own ? players.filter(player => player.id === authorId)
+    : players.filter(player => player.name === (explicit || named));
+  if (!own && !explicit && !matches.length && /\?$/.test(named)) {
+    matches.push(...players.filter(player => player.name === named.slice(0, -1).trim()));
+  }
+  if (matches.length > 1) return ru ? 'Вижу несколько игроков с таким ником.' : 'Multiple visible players have that nickname.';
+  const player = matches[0];
+  if (!player?.skin) return ru ? 'Не вижу данные скина этого игрока.' : 'I cannot see skin data for that player.';
+  const colors = player.use_custom_color && Number.isInteger(player.color_body) && Number.isInteger(player.color_feet)
+    ? (ru ? `тело ${player.color_body >>> 0}, ноги ${player.color_feet >>> 0}` : `body ${player.color_body >>> 0}, feet ${player.color_feet >>> 0}`)
+    : player.use_custom_color ? (ru ? 'цвета недоступны' : 'colors unavailable')
+      : (ru ? 'цвета скина по умолчанию' : 'default skin colors');
+  return `${own ? '' : player.name + ' · '}${player.skin} · ${colors}`;
+}
+
 function splitAtWord(text, size) {
   const characters = [...text];
   if (characters.length <= size) return [text, ''];

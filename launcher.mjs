@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, readGameTimer } from './game-chat.mjs';
+import { gameChatLines, gameServerAnswer, readGameTimer } from './game-chat.mjs';
 import { trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
@@ -159,12 +159,24 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (/^(?:help|помощь|команды)[.!?]*$/iu.test(question)) {
         active.lastReply = Date.now();
         const help = /\p{Script=Cyrillic}/u.test(question)
-          ? 'AI Tee: таймер на минуту, сколько осталось?, отмени таймер, новая тема, неверный ответ.'
-          : 'AI Tee: timer 1 minute, timer status, cancel timer, reset, report.';
+          ? 'мой скин, кто на сервере?, таймер на минуту, новая тема. «неверный ответ» — о последнем ответе тебе.'
+          : 'my skin, who is on the server?, timer 1 minute, reset. report flags my last reply to you.';
         client.game.Say(gameChatLines(nickname, help)[0]);
         return;
       }
       if (!active.nicks.has(name)) return;
+      const snapshot = client.SnapshotUnpacker;
+      const visiblePlayers = snapshot.AllObjPlayerInfo.filter(player => !player.local)
+        .map(player => ({ ...snapshot.getObjClientInfo(player.client_id), id: player.client_id }))
+        .filter(player => typeof player.name === 'string' && player.name.trim());
+      const serverAnswer = gameServerAnswer(question, client_id, visiblePlayers);
+      if (serverAnswer) {
+        const previous = active.conversations.get(client_id);
+        if (previous?.name === name) delete previous.feedbackReceipt;
+        active.lastReply = Date.now();
+        client.game.Say(gameChatLines(nickname, serverAnswer)[0]);
+        return;
+      }
       if (/^(?:reset|new topic|новая тема|сбрось контекст)[.!?]*$/iu.test(question)) {
         active.conversations.delete(client_id);
         active.lastReply = Date.now();
