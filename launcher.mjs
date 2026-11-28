@@ -159,8 +159,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (/^(?:help|помощь|команды)[.!?]*$/iu.test(question)) {
         active.lastReply = Date.now();
         const help = /\p{Script=Cyrillic}/u.test(question)
-          ? 'AI Tee: таймер на минуту, сколько осталось?, отмени таймер, новая тема.'
-          : 'AI Tee: timer 1 minute, timer status, cancel timer, reset.';
+          ? 'AI Tee: таймер на минуту, сколько осталось?, отмени таймер, новая тема, неверный ответ.'
+          : 'AI Tee: timer 1 minute, timer status, cancel timer, reset, report.';
         client.game.Say(gameChatLines(nickname, help)[0]);
         return;
       }
@@ -241,8 +241,9 @@ async function connect(address, password, code, ownerNickname, guests) {
         client.game.Say(gameChatLines(nickname, reply)[0]);
         return;
       }
-      if (now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
-      active.lastAskByPlayer.set(client_id, now);
+      const report = /^(?:report|неверный ответ)[.!?]*$/iu.test(question);
+      if (!report && now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
+      if (!report) active.lastAskByPlayer.set(client_id, now);
       active.lastReply = now;
       active.pending = true;
       try {
@@ -250,7 +251,8 @@ async function connect(address, password, code, ownerNickname, guests) {
           method: 'POST',
           redirect: 'error',
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
-          body: JSON.stringify({ question, nickname: name, server, instance, sessionVersion: 1, history: context.history, dialogue: context.dialogue }),
+          body: JSON.stringify({ question, nickname: name, server, instance, sessionVersion: 1,
+            ...(report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
@@ -266,7 +268,10 @@ async function connect(address, password, code, ownerNickname, guests) {
         }
         const [first, second] = gameChatLines(nickname, data.reply);
         if (first) {
-          remember([first.slice(nickname.length + 2), second?.replace(/^↳ /, '')].filter(Boolean).join(' '), data.dialogue);
+          if (!report) {
+            remember([first.slice(nickname.length + 2), second?.replace(/^↳ /, '')].filter(Boolean).join(' '), data.dialogue);
+            active.conversations.get(client_id).feedbackReceipt = data.feedbackReceipt;
+          }
           active.lastReply = Date.now();
           client.game.Say(first);
         }
