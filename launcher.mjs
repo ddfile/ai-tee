@@ -45,7 +45,7 @@ async function stop(message = 'Disconnected', state = 'idle') {
   return active.stopping;
 }
 
-async function connect(address, password, code, nickname, guests) {
+async function connect(address, password, code, ownerNickname, guests) {
   if (session || closing) return;
   const match = /^(?:ddnet:\/\/)?([a-z0-9.-]+)(?::([0-9]{1,5}))?$/i.exec(address.trim());
   const port = Number(match?.[2] ?? 8303);
@@ -104,9 +104,9 @@ async function connect(address, password, code, nickname, guests) {
       active.online = true;
       client.game.SetTeam(-1);
       show('online', 'Connected · requesting spectator mode');
-      if (nickname && !active.ownerCheck) {
+      if (ownerNickname && !active.ownerCheck) {
         const snapshot = client.SnapshotUnpacker;
-        active.ownerState = trackOwner(nickname, () =>
+        active.ownerState = trackOwner(ownerNickname, () =>
           snapshot.AllObjPlayerInfo.map(player => ({
             id: player.client_id, local: player.local,
             name: snapshot.getObjClientInfo(player.client_id)?.name,
@@ -117,8 +117,8 @@ async function connect(address, password, code, nickname, guests) {
             void stop('AI Tee disconnected · your player is no longer on this server');
           } else if (state !== active.ownerStatus) {
             active.ownerStatus = state;
-            const message = state === 'present' ? 'Connected · following ' + nickname :
-              'Connected · waiting for ' + nickname;
+            const message = state === 'present' ? 'Connected · following ' + ownerNickname :
+              'Connected · waiting for ' + ownerNickname;
             show('online', message);
           }
         };
@@ -135,7 +135,7 @@ async function connect(address, password, code, nickname, guests) {
       }, 200);
     });
     client.on('message', async event => {
-      if (session === active && active.ownerStatus === 'present' && ownerLeftInChat(event, nickname)) {
+      if (session === active && active.ownerStatus === 'present' && ownerLeftInChat(event, ownerNickname)) {
         void stop('AI Tee disconnected · your player is no longer on this server');
         return;
       }
