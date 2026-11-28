@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = 'http://127.0.0.1:18454';
 const packageFile = 'package.json';
-const installDir = join(process.env.RUNNER_TEMP, 'AI-Tee-upgrade-test');
+const installDir = join(process.env.LOCALAPPDATA, 'Programs', 'AI Tee');
 const original = JSON.parse(await readFile(packageFile, 'utf8'));
 const config = { ...original, build: { ...original.build, publish: { provider: 'generic', url: origin } } };
 const launcher = await readFile('launcher.mjs', 'utf8');
@@ -87,7 +87,7 @@ const feed = createServer(async (request, response) => {
 await new Promise(resolve => feed.listen(18454, '127.0.0.1', resolve));
 let tab, launched;
 try {
-  const installer = spawnSync(resolve('qa-old/AI-Tee-Setup-0.6.7-win-x64.exe'), ['/S', '/D=' + installDir], { stdio: 'inherit', timeout: 90000 });
+  const installer = spawnSync(resolve('qa-old/AI-Tee-Setup-0.6.7-win-x64.exe'), ['/S'], { stdio: 'inherit', timeout: 90000 });
   assert.equal(installer.status, 0);
   const executable = join(installDir, 'AI Tee.exe');
   await stat(executable);
@@ -104,6 +104,7 @@ try {
   await tab.evaluate("document.querySelector('#updates').click()");
   await Promise.race([exited, delay(120000).then(() => { throw Error('old process did not exit'); })]);
   tab.ws.close();
+  console.log('Installer requests:', requests);
   tab = await attach();
   await until('0.6.8 restarted', async () => (await tab.evaluate('window.tee?.version()')) === '0.6.8');
   assert.equal(await tab.evaluate('document.documentElement.lang'), 'ru');
