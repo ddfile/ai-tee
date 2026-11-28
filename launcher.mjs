@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer } from './game-chat.mjs';
-import { trackOwner, ownerLeftInChat } from './owner-session.mjs';
+import { trackOwner, ownerLeftInChat, ownerDndNotice } from './owner-session.mjs';
 
 let window, session;
 let closing = false;
@@ -146,9 +146,23 @@ async function connect(address, password, code, ownerNickname, guests) {
       const whisper = team === 3;
       if (session !== active || active.stopping || !active.online || (team !== 0 && !whisper) || client_id < 0 ||
           (active.ownerState && active.ownerState() !== 'present') ||
-          author?.PlayerInfo?.local || (!whisper && !/^AI Tee:\s*\S/i.test(message))) return;
+          author?.PlayerInfo?.local) return;
       const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
       if (!name || Date.now() - (active.lastReply || 0) < 4500) return;
+      const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
+      if (!whisper && !/^AI Tee:\s*\S/i.test(message)) {
+        if (!active.dnd || isOwner || active.pending) return;
+        const notice = ownerDndNotice(message, ownerNickname);
+        if (!notice) return;
+        const now = Date.now();
+        if (now - (active.dnd.get(name) || 0) < 60000) return;
+        for (const [sender, at] of active.dnd) if (now - at >= 60000) active.dnd.delete(sender);
+        if (active.dnd.size >= 256) return;
+        active.dnd.set(name, now);
+        active.lastReply = now;
+        client.game.Say(gameChatLines(name.replace(/^\/+/, '') || 'Player', notice)[0]);
+        return;
+      }
       const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
       if (!question || active.pending) return;
       const nickname = name.replace(/^\/+/, '') || 'Player';
@@ -176,11 +190,27 @@ async function connect(address, password, code, ownerNickname, guests) {
           ': Questions use quota. Join DDFile Discord and match your in-game nickname. See ddfile.tw.'));
         return;
       }
-      if (/^(?:help|помощь|команды)[.!?]*$/iu.test(question)) {
+      const dndCommand = /^\/?dnd(?:\s+(on|off|status))?$/i.exec(question);
+      if (dndCommand) {
         active.lastReply = Date.now();
-        const help = /\p{Script=Cyrillic}/u.test(question)
-          ? 'мой скин, кто на сервере?, таймер на минуту, новая тема. «неверный ответ» — о последнем ответе тебе.'
-          : 'my skin, who is on the server?, timer 1 minute, reset. report flags my last reply to you.';
+        if (!isOwner) {
+          say(nickname + ': DND is available to the session owner.');
+          return;
+        }
+        const action = dndCommand[1]?.toLowerCase();
+        if (action === 'on') active.dnd ??= new Map();
+        if (action === 'off') active.dnd = null;
+        say(nickname + ': AI Tee DND ' + (active.dnd ? 'on' : 'off') +
+          (action === 'on' ? '. Use /dnd 1 in DDNet too.' : '.'));
+        return;
+      }
+      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner))?[.!?]*$/iu.test(question)) {
+        active.lastReply = Date.now();
+        const ru = /\p{Script=Cyrillic}/u.test(question);
+        const help = /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
+          : /\bowner[.!?]*$/i.test(question) ? 'Owner: dnd on/off/status. DDNet: /dnd 1 or /dnd 0.'
+          : ru ? 'map карта · skin скин · clan клан · players игроки · help timer · reset · report · help owner'
+          : 'map · skin · clan · players · help timer · reset · report · help owner';
         say(formatReply(help)[0]);
         return;
       }
@@ -189,7 +219,10 @@ async function connect(address, password, code, ownerNickname, guests) {
       const localId = snapshot.AllObjPlayerInfo.find(player => player.local)?.client_id;
       const visiblePlayers = snapshot.AllObjClientInfo.filter(player =>
         player.id !== localId && typeof player.name === 'string' && player.name.trim());
-      const serverAnswer = gameServerAnswer(question, client_id, visiblePlayers, active.mapName, author.ClientInfo);
+      const shortcuts = {map:'current map',skin:'my skin',clan:'my clan'};
+      const shortcut = question.toLowerCase();
+      const serverAnswer = gameServerAnswer(Object.hasOwn(shortcuts, shortcut) ? shortcuts[shortcut] : question,
+        client_id, visiblePlayers, active.mapName, author.ClientInfo);
       if (serverAnswer) {
         const previous = active.conversations.get(conversationKey);
         if (previous?.name === name) delete previous.feedbackReceipt;
