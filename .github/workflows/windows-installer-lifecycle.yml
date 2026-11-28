@@ -44,6 +44,6 @@ jobs:
           $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
           if ($link.TargetPath -ne $app) { throw 'Desktop shortcut target changed' }
           $process | Stop-Process -Force
-          $uninstaller = $entry.UninstallString.Trim('"')
-          $result = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+          $uninstaller = $entry.UninstallString.Split('"')[1]
+          $result = Start-Process -FilePath $uninstaller -ArgumentList '/currentuser /S' -WindowStyle Hidden -PassThru -Wait
           if ($result.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $uninstallKey) -or (Test-Path $shortcut)) { throw 'Uninstall did not remove the executable, registry entry and shortcut' }
