@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = 'http://127.0.0.1:18454';
 const packageFile = 'package.json';
-const installDir = join(process.env.LOCALAPPDATA, 'Programs', 'AI Tee');
+const installDir = join(process.env.LOCALAPPDATA, 'Programs', 'ddfile-ai-tee-game');
 const original = JSON.parse(await readFile(packageFile, 'utf8'));
 const config = { ...original, build: { ...original.build, publish: { provider: 'generic', url: origin } } };
 const launcher = await readFile('launcher.mjs', 'utf8');
