@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import { gameChatLines, readGameTimer } from './game-chat.mjs';
-import { trackOwner } from './owner-session.mjs';
+import { trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
 let closing = false;
@@ -133,7 +133,12 @@ async function connect(address, password, code, nickname, guests) {
         }
       }, 200);
     });
-    client.on('message', async ({team,client_id,message,author}) => {
+    client.on('message', async event => {
+      if (session === active && active.ownerStatus === 'present' && ownerLeftInChat(event, nickname)) {
+        void stop('AI Tee disconnected · your player is no longer on this server');
+        return;
+      }
+      const {team,client_id,message,author} = event;
       if (session !== active || active.stopping || !active.online || team !== 0 || client_id < 0 ||
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local || !/^AI Tee:\s*\S/i.test(message)) return;
