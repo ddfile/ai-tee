@@ -1,0 +1,49 @@
+name: Windows installer lifecycle QA
+on:
+  push:
+    branches: [qa/windows-upgrade]
+jobs:
+  lifecycle:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify upgrade in place, relaunch, shortcut, and uninstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $old = 'AI-Tee-Setup-0.6.8-win-x64.exe'
+          $new = 'AI-Tee-Setup-0.6.9-win-x64.exe'
+          $root = Join-Path $env:RUNNER_TEMP 'AI Tee custom location'
+          $app = Join-Path $root 'AI Tee.exe'
+          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\c22b24ee-7358-5bbb-8db9-b7224d8b62c1'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'AI Tee.lnk'
+          gh release download v0.6.8 -R ddfile/ai-tee -p $old
+          if ($LASTEXITCODE) { throw 'Download 0.6.8 failed' }
+          for ($i=0; $i -lt 45; $i++) {
+            gh release download v0.6.9 -R ddfile/ai-tee -p $new
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep 5
+          }
+          if (!(Test-Path $new)) { throw 'Download 0.6.9 failed' }
+          $result = Start-Process -FilePath (Resolve-Path $old) -ArgumentList "/S /D=$root" -WindowStyle Hidden -PassThru -Wait
+          if ($result.ExitCode -ne 0) { throw "Old installer exit: $($result.ExitCode)" }
+          if ((Get-ItemProperty $uninstallKey).DisplayVersion -ne '0.6.8') { throw 'Old version registration missing' }
+          if (!(Test-Path $shortcut)) { throw 'Desktop shortcut missing' }
+          $result = Start-Process -FilePath (Resolve-Path $new) -ArgumentList '--updated --force-run' -WindowStyle Hidden -PassThru
+          if (!$result.WaitForExit(90000) -or $result.ExitCode -ne 0) { throw 'Update installer failed' }
+          $entry = Get-ItemProperty $uninstallKey
+          if ($entry.DisplayVersion -ne '0.6.9' -or !(Test-Path $app)) { throw 'Update did not preserve the installation path and registration' }
+          $process = $null
+          for ($i=0; $i -lt 20 -and !$process; $i++) {
+            $process = Get-Process -Name 'AI Tee' -ErrorAction SilentlyContinue | Where-Object Path -eq $app
+            if (!$process) { Start-Sleep 1 }
+          }
+          if (!$process) { throw 'Updated launcher did not restart' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          if ($link.TargetPath -ne $app) { throw 'Desktop shortcut target changed' }
+          $process | Stop-Process -Force
+          $uninstaller = $entry.UninstallString.Trim('"')
+          $result = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+          if ($result.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $uninstallKey) -or (Test-Path $shortcut)) { throw 'Uninstall did not remove the executable, registry entry and shortcut' }
