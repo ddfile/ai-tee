@@ -186,10 +186,10 @@ async function connect(address, password, code, ownerNickname, guests) {
       }
       if (!active.nicks.has(name)) return;
       const snapshot = client.SnapshotUnpacker;
-      const visiblePlayers = snapshot.AllObjPlayerInfo.filter(player => !player.local)
-        .map(player => ({ ...snapshot.getObjClientInfo(player.client_id), id: player.client_id }))
-        .filter(player => typeof player.name === 'string' && player.name.trim());
-      const serverAnswer = gameServerAnswer(question, client_id, visiblePlayers, active.mapName);
+      const localId = snapshot.AllObjPlayerInfo.find(player => player.local)?.client_id;
+      const visiblePlayers = snapshot.AllObjClientInfo.filter(player =>
+        player.id !== localId && typeof player.name === 'string' && player.name.trim());
+      const serverAnswer = gameServerAnswer(question, client_id, visiblePlayers, active.mapName, author.ClientInfo);
       if (serverAnswer) {
         const previous = active.conversations.get(conversationKey);
         if (previous?.name === name) delete previous.feedbackReceipt;
