@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>AI Tee</title>
+<link rel="stylesheet" href="launcher.css">
+<main>
+<header><div><span>DDFile</span><h1>AI Tee</h1></div><select id="language" aria-label="Language"><option value="en">EN</option><option value="de">DE</option><option value="ru">RU</option><option value="zh">简中</option></select></header>
+<div id="status" role="status">Ready to connect</div>
+<form>
+<label><span data-copy="server">DDNet server</span><input id="address" placeholder="hostname:8303" maxlength="260" required></label>
+<div class="optional-fields"><label><span data-copy="password">Server password</span> <small data-copy="optional">optional</small><input id="password" type="password" maxlength="128" autocomplete="off"></label>
+<label><span data-copy="nickname">Your in-game name</span><input id="nickname" maxlength="32" placeholder="For auto-disconnect"></label></div>
+<label for="code"><span data-copy="code">DDFile access code</span> <small data-copy="member">Member required</small></label>
+<div class="code-field"><input id="code" required type="password" maxlength="700" autocomplete="off"><button type="button" id="open-code" data-copy="getCode">Get code</button></div>
+
+<label><span data-copy="guests">Guest nicknames</span> <small data-copy="guestHint">optional, up to 8</small><input id="guests" maxlength="264" placeholder="Exact in-game nicknames"></label>
+<div class="buttons"><button id="connect" data-copy="connect">Connect</button><button id="disconnect" data-copy="disconnect" type="button" disabled>Disconnect</button></div>
+</form>
+<p><code>AI Tee: help</code> <span data-copy="chat">in public chat</span></p><footer><button id="updates" type="button"></button><span id="update-status" role="status"></span></footer>
+
+</main>
+<script type="module" src="renderer.js"></script>
+</html>

@@ -1,0 +1,339 @@
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { fileURLToPath } from 'node:url';
+import tw from 'teeworlds';
+import { gameChatLines, readGameTimer } from './game-chat.mjs';
+import { trackOwner } from './owner-session.mjs';
+
+let window, session;
+let closing = false;
+const here = name => fileURLToPath(new URL(name, import.meta.url));
+const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
+const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
+
+function show(state, message) {
+  if (!window.isDestroyed()) window.webContents.send('status', {state,message});
+}
+
+async function stop(message = 'Disconnected', state = 'idle') {
+  const active = session;
+  if (!active || active.stopping) return active?.stopping;
+  active.abort.abort();
+  clearTimeout(active.timeout);
+  clearInterval(active.check);
+  clearInterval(active.ownerCheck);
+  clearInterval(active.rosterTimer);
+  clearInterval(active.leaseTimer);
+  clearTimeout(active.replyTimer);
+  for (const timer of active.playerTimers.values()) clearTimeout(timer.handle);
+  show('stopping', 'Disconnecting…');
+  active.stopping = (async () => {
+    const client = active.client;
+    if (client?.State === tw.Protocol.States.STATE_OFFLINE) {
+      // The transport emits remote disconnect before it releases its UDP socket.
+      client.clearAllIntervals();
+      client.socket?.close();
+    } else if (client) {
+      await client.Disconnect().catch(() => {});
+    }
+    if (active.claimed) await active.leaseRequest({action:'release'}, AbortSignal.timeout(2500)).catch(() => {});
+    session = undefined;
+    show(state, message);
+  })();
+  return active.stopping;
+}
+
+async function connect(address, password, code, nickname, guests) {
+  if (session || closing) return;
+  const match = /^(?:ddnet:\/\/)?([a-z0-9.-]+)(?::([0-9]{1,5}))?$/i.exec(address.trim());
+  const port = Number(match?.[2] ?? 8303);
+  if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
+  const active = { abort: new AbortController(), playerTimers: new Map(), lastAskByPlayer: new Map(), conversations: new Map(), greetedRudra: false };
+  session = active;
+  show('connecting', 'Connecting…');
+  active.timeout = setTimeout(() => void stop('Connection timed out', 'error'), 20000);
+  try {
+    const {address: ip} = await lookup(match[1], {family:4});
+    if (session !== active || active.stopping) return;
+    const server = ip + ':' + port;
+    const instance = randomUUID();
+    let credential = code;
+    active.leaseRequest = (payload, signal) => fetch(gameEndpoint, {
+      method: 'POST', redirect: 'error',
+      headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...payload, server, instance, sessionVersion: 1 }),
+      signal,
+    });
+    const request = payload => active.leaseRequest(payload, AbortSignal.any([active.abort.signal, AbortSignal.timeout(12000)]));
+    const refreshRoster = async action => {
+      const response = await request(action === 'claim' ? { action, guests } : { action });
+      if (response.status === 401 || response.status === 403) throw new Error('access_denied');
+      if (response.status === 409) throw new Error(action === 'claim' ? 'server_occupied' : 'lease_lost');
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.nicks) || typeof data.session !== 'string') throw new Error('roster_unavailable');
+      credential = data.session;
+      return new Set(data.nicks);
+    };
+    active.nicks = await refreshRoster('claim');
+    if (session !== active || active.stopping) {
+      await active.leaseRequest({action:'release'}, AbortSignal.timeout(2500)).catch(() => {});
+      return;
+    }
+    active.claimed = true;
+    active.leaseTimer = setInterval(async () => {
+      try {
+        if (!(await request({action:'renew'})).ok) throw new Error('lease_lost');
+      } catch {
+        if (session === active && !active.stopping) void stop('AI Tee could not renew this server session', 'error');
+      }
+    }, 30000);
+    active.rosterTimer = setInterval(async () => {
+      try { active.nicks = await refreshRoster('roster'); }
+      catch (error) {
+        if (session === active && ['access_denied','lease_lost'].includes(error.message)) {
+          void stop('DDFile access expired or server session ended', 'error');
+        }
+      }
+    }, 300000);
+    const client = active.client = new tw.Client(ip, port, identity.name, {identity,password});
+    client.on('connected', () => {
+      if (session !== active || active.stopping) return;
+      clearTimeout(active.timeout);
+      active.online = true;
+      client.game.SetTeam(-1);
+      show('online', 'Connected · requesting spectator mode');
+      if (nickname && !active.ownerCheck) {
+        const snapshot = client.SnapshotUnpacker;
+        active.ownerState = trackOwner(nickname, () =>
+          snapshot.AllObjPlayerInfo.map(player => ({
+            id: player.client_id, local: player.local,
+            name: snapshot.getObjClientInfo(player.client_id)?.name,
+          })));
+        const checkOwner = () => {
+          const state = active.ownerState();
+          if (state === 'left') {
+            void stop('AI Tee disconnected · your player is no longer on this server');
+          } else if (state !== active.ownerStatus) {
+            active.ownerStatus = state;
+            const message = state === 'present' ? 'Connected · following ' + nickname :
+              'Connected · waiting for ' + nickname;
+            show('online', message);
+          }
+        };
+        checkOwner();
+        active.ownerCheck = setInterval(checkOwner, 500);
+      }
+      const deadline = Date.now() + 4000;
+      active.check = setInterval(() => {
+        const spectator = client.SnapshotUnpacker.AllObjPlayerInfo.some(player => player.local && player.team === -1);
+        if (spectator || Date.now() >= deadline) {
+          clearInterval(active.check);
+          if (!active.ownerCheck) show('online', spectator ? 'Connected · spectating' : 'Connected · spectator mode unconfirmed');
+        }
+      }, 200);
+    });
+    client.on('message', async ({team,client_id,message,author}) => {
+      if (session !== active || active.stopping || !active.online || team !== 0 || client_id < 0 ||
+          (active.ownerState && active.ownerState() !== 'present') ||
+          author?.PlayerInfo?.local || !/^AI Tee:\s*\S/i.test(message)) return;
+      const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
+      if (!name || Date.now() - (active.lastReply || 0) < 4500) return;
+      const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
+      if (active.pending) return;
+      const nickname = name.replace(/^\/+/, '') || 'Player';
+      const accessQuestion = /^(?:access|доступ|why.*(?:answer|respond|ignor)|почему.*(?:отвеч|игнор))/iu.test(question);
+      if (accessQuestion) {
+        active.lastReply = Date.now();
+        client.game.Say(nickname + (/\p{Script=Cyrillic}/u.test(question) ?
+          ': Запросы тратят лимит. Вступи в Discord DDFile и укажи игровой ник: ddfile.tw' :
+          ': Questions use quota. Join DDFile Discord and match your in-game nickname. See ddfile.tw.'));
+        return;
+      }
+      if (/^(?:help|помощь|команды)[.!?]*$/iu.test(question)) {
+        active.lastReply = Date.now();
+        const help = /\p{Script=Cyrillic}/u.test(question)
+          ? 'AI Tee: таймер на минуту, сколько осталось?, отмени таймер, новая тема.'
+          : 'AI Tee: timer 1 minute, timer status, cancel timer, reset.';
+        client.game.Say(gameChatLines(nickname, help)[0]);
+        return;
+      }
+      if (!active.nicks.has(name)) return;
+      if (/^(?:reset|new topic|новая тема|сбрось контекст)[.!?]*$/iu.test(question)) {
+        active.conversations.delete(client_id);
+        active.lastReply = Date.now();
+        client.game.Say(nickname + (/\p{Script=Cyrillic}/u.test(question)
+          ? ': Начинаем новую тему.' : ': Ready for a new topic.'));
+        return;
+      }
+      const timer = readGameTimer(question);
+      if (timer) {
+        active.lastReply = Date.now();
+        const russian = timer.language === 'ru';
+        const key = client_id;
+        let previous = active.playerTimers.get(key);
+        if (previous && previous.name !== name) {
+          clearTimeout(previous.handle);
+          active.playerTimers.delete(key);
+          previous = undefined;
+        }
+        if (timer.action) {
+          const reply = (ru, en) => client.game.Say(nickname + ': ' + (russian ? ru : en));
+          if (!previous) reply('нет активного таймера.', 'no active timer.');
+          else if (timer.action === 'cancel') {
+            clearTimeout(previous.handle);
+            active.playerTimers.delete(key);
+            reply('таймер отменён.', 'timer canceled.');
+          } else {
+            const seconds = Math.max(0, Math.ceil((previous.endsAt - Date.now()) / 1000));
+            const remaining = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+            reply('осталось ' + remaining + '.', remaining + ' left.');
+          }
+          return;
+        }
+        if (timer.seconds < 1 || timer.seconds > 3600 || (!previous && active.playerTimers.size >= 8)) {
+          client.game.Say(nickname + (russian ? ': таймер от 1 с до 60 мин, до 8 таймеров на сервер.' :
+            ': timers run from 1 s to 60 min, up to 8 active timers.'));
+          return;
+        }
+        clearTimeout(previous?.handle);
+        const running = { name, endsAt: Date.now() + timer.seconds * 1000 };
+        const notify = () => {
+          const snapshot = client.SnapshotUnpacker;
+          if (session !== active || active.stopping ||
+              (active.ownerState && active.ownerState() !== 'present') ||
+              !snapshot.getObjPlayerInfo(client_id) || snapshot.getObjClientInfo(client_id)?.name !== name) {
+            active.playerTimers.delete(key);
+            return;
+          }
+          const wait = Math.max(active.pending ? 500 : 0, 4500 + (active.lastReply || 0) - Date.now());
+          if (wait) {
+            running.handle = setTimeout(notify, wait);
+            return;
+          }
+          active.playerTimers.delete(key);
+          active.lastReply = Date.now();
+          client.game.Say(nickname + (russian ? ': время вышло!' : ': time is up!'));
+        };
+        running.handle = setTimeout(notify, timer.seconds * 1000);
+        active.playerTimers.set(key, running);
+        client.game.Say(nickname + (russian ? ': таймер запущен.' : ': timer started.'));
+        return;
+      }
+      const now = Date.now();
+      const saved = active.conversations.get(client_id);
+      const context = saved?.name === name && now - saved.at < 600000 ? saved : { name, history: [], dialogue: null };
+      const remember = (reply, dialogue = null) => {
+        const history = [...context.history, {role:'user',content:question}, {role:'assistant',content:reply.slice(0,500)}].slice(-4);
+        active.conversations.set(client_id, { name, history, dialogue, at: Date.now() });
+      };
+      if (!active.greetedRudra && name === 'Rudra' && guests.includes(name) && /^(?:привет|здравствуй|hi|hello|hey)[.!?]*$/iu.test(question)) {
+        const reply = 'Привет! Можем поговорить о влиянии творчества Гейне на русскую поэзию?';
+        active.greetedRudra = true;
+        active.lastReply = now;
+        remember(reply);
+        client.game.Say(gameChatLines(nickname, reply)[0]);
+        return;
+      }
+      if (now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
+      active.lastAskByPlayer.set(client_id, now);
+      active.lastReply = now;
+      active.pending = true;
+      try {
+        const response = await fetch(gameEndpoint, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
+          body: JSON.stringify({ question, nickname: name, server, instance, sessionVersion: 1, history: context.history, dialogue: context.dialogue }),
+          signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
+        });
+        if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
+        if (response.status === 401) {
+          void stop('DDFile session expired. Reconnect with a new code.', 'error');
+          return;
+        }
+        const data = await response.json();
+        if (response.status === 403 && data.error === 'ddfile_nickname_required') return;
+        if (!response.ok) {
+          client.game.Say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
+          return;
+        }
+        const [first, second] = gameChatLines(nickname, data.reply);
+        if (first) {
+          remember([first.slice(nickname.length + 2), second?.replace(/^↳ /, '')].filter(Boolean).join(' '), data.dialogue);
+          active.lastReply = Date.now();
+          client.game.Say(first);
+        }
+        if (second) {
+          active.lastReply = Date.now() + 4500;
+          active.replyTimer = setTimeout(() => {
+            if (session === active && !active.stopping && (!active.ownerState || active.ownerState() === 'present')) {
+              client.game.Say(second);
+            }
+          }, 4500);
+        }
+      } catch {
+        if (session === active && !active.stopping) show('online', 'Connected · DDFile is temporarily unavailable');
+      } finally {
+        active.pending = false;
+      }
+    });
+    client.on('disconnect', reason => {
+      if (session !== active || active.stopping) return;
+      const message = /password/i.test(reason) ? 'The server rejected the password' :
+        active.online ? 'The server disconnected AI Tee' : 'Connection refused or timed out';
+      void stop(message, 'error');
+    });
+    await client.connect();
+  } catch (error) {
+    if (session === active) await stop(error.code === 'ENOTFOUND' ? 'Server hostname not found' :
+      error.message === 'server_occupied' ? 'AI Tee is already active on this server' :
+      error.message === 'access_denied' ? 'Valid DDFile Member access code required' :
+      error.message === 'roster_unavailable' ? 'DDFile nickname list is temporarily unavailable' : 'Could not connect', 'error');
+  }
+}
+
+const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
+app.whenReady().then(async () => {
+  window = new BrowserWindow({
+    width:460,height:675,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
+    webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
+  });
+  window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+  window.webContents.on('will-navigate', event => event.preventDefault());
+  ipcMain.handle('connect', (event, {address,password,code,nickname,guests} = {}) => {
+    if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
+        typeof password === 'string' && password.length <= 128 &&
+        typeof code === 'string' && /^[\w.-]{1,700}$/.test(code) &&
+        typeof nickname === 'string' && nickname.length <= 32 &&
+        Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32))
+      void connect(address,password,code,nickname,guests);
+  });
+  ipcMain.handle('code', event => {
+    if (trusted(event)) return shell.openExternal('https://ddfile.tw/ai-tee');
+  });
+  const download = 'https://ddfile.tw/api/ai-tee/download';
+  ipcMain.handle('version', event => trusted(event) ? app.getVersion() : null);
+  ipcMain.handle('check-update', async event => {
+    if (!trusted(event)) return null;
+    const response = await fetch(download, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
+    const latest = /AI-Tee-(\d+\.\d+\.\d+)-win-x64\.exe/i.exec(response.headers.get('content-disposition') || '')?.[1];
+    if (!response.ok || !latest) throw new Error('update_unavailable');
+    const current = app.getVersion().split('.').map(Number);
+    const parts = latest.split('.').map(Number);
+    const index = parts.findIndex((part, i) => part !== current[i]);
+    return index >= 0 && parts[index] > current[index] ? latest : null;
+  });
+  ipcMain.handle('download-update', event => {
+    if (trusted(event)) return shell.openExternal(download);
+  });
+  ipcMain.handle('disconnect', event => { if (trusted(event)) return stop(); });
+  window.on('close', event => {
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    void stop().finally(() => window.destroy());
+  });
+  await window.loadFile(here('launcher.html'));
+});
+app.on('window-all-closed', () => app.quit());

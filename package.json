@@ -1,0 +1,42 @@
+{
+  "name": "ddfile-ai-tee-game",
+  "version": "0.6.5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.mjs",
+    "launcher": "electron .",
+    "build": "electron-builder --win portable --x64"
+  },
+  "dependencies": {
+    "teeworlds": "2.6.1"
+  },
+  "main": "launcher.mjs",
+  "description": "DDFile AI Tee prototype launcher",
+  "author": "DDFile",
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "tw.ddfile.aitee",
+    "productName": "AI Tee",
+    "artifactName": "AI-Tee-win-x64.exe",
+    "files": [
+      "launcher.mjs",
+      "preload.cjs",
+      "renderer.js",
+      "launcher.html",
+      "launcher.css",
+      "package.json",
+      "owner-session.mjs",
+      "ai-tee.ico",
+      "game-chat.mjs",
+      "launcher-copy.js"
+    ],
+    "win": {
+      "icon": "ai-tee.ico",
+      "signExecutable": false
+    }
+  }
+}
