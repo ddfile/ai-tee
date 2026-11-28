@@ -94,6 +94,7 @@ try {
   launched = spawn(executable, { stdio: 'ignore' });
   tab = await attach();
   await until('0.6.7 ready', async () => (await tab.evaluate('window.tee?.version()')) === '0.6.7');
+  await until('renderer ready', async () => (await tab.evaluate("document.querySelector('#updates')?.textContent")) === 'Check for updates');
   await tab.evaluate("document.querySelector('#language').value='ru'; document.querySelector('#language').dispatchEvent(new Event('change'));");
   await until('Russian selected', async () => (await tab.evaluate('document.documentElement.lang')) === 'ru');
   await tab.evaluate("document.querySelector('#updates').click()");
