@@ -35,8 +35,8 @@ export function gameServerAnswer(question, authorId, players, mapName) {
   const namedClan = /^(?:какой клан у|клан игрока|clan of|what(?:'s| is) the clan of|clan von|welchen clan hat)\s+(.+)$/iu.exec(question)?.[1]?.trim() ||
     /^(.+?)\s*的战队[?？!！]*$/u.exec(question)?.[1]?.trim();
   const clan = ownClan || Boolean(namedClan);
-  const own = ownClan || /^(?:какой у меня скин|мой скин|какие (?:у меня цвета(?: скина)?|цвета у моего скина)|what(?:'s| is) my skin|my skin(?: colors?)?|what are my skin colors?|mein skin|meine skinfarben|welchen skin habe ich|我的皮肤(?:颜色)?)[?？!！]*$/iu.test(question);
-  const named = namedClan || /^(?:какой скин у|(?:какие )?цвета (?:у скина|скина|у)|skin (?:colors? )?of|what(?:'s| is) the skin of|what are the skin colors? of|skinfarben von|welchen skin hat)\s+(.+)$/iu.exec(question)?.[1]?.trim()
+  const own = ownClan || /^(?:какой у меня скин|мой скин|(?:какие (?:у меня цвета(?: скина)?|цвета у моего скина)|какой (?:у меня цвет(?: скина)?|цвет у моего скина))|what(?:'s| is) my skin(?: colou?r)?|my skin(?: colou?rs?)?|what are my skin colou?rs?|mein skin|meine skinfarben|welchen skin habe ich|我的皮肤(?:颜色)?)[?？!！]*$/iu.test(question);
+  const named = namedClan || /^(?:какой скин у|(?:какие цвета|какой цвет|цвета?) (?:у скина|скина|у)|skin (?:colou?rs? )?of|what(?:'s| is) the skin(?: colou?r)? of|what are the skin colou?rs? of|skinfarben von|welchen skin hat)\s+(.+)$/iu.exec(question)?.[1]?.trim()
     || /^(.+?)\s*的皮肤(?:颜色)?[?？!！]*$/u.exec(question)?.[1]?.trim();
   if (!own && !named) return null;
   const explicit = named?.match(/^["«“](.+)["»”][?!]*$/u)?.[1];
