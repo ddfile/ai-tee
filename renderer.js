@@ -39,6 +39,8 @@ updates.addEventListener('click', async () => {
   updates.disabled = true;
   try {
     if (available) {
+      updateMessage = 'downloading';
+      renderText();
       await window.tee.downloadUpdate();
     } else {
       updateMessage = 'checking';

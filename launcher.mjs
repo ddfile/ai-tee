@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
+import updater from 'electron-updater';
 import { gameChatLines, readGameTimer } from './game-chat.mjs';
 import { trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
@@ -317,25 +318,31 @@ app.whenReady().then(async () => {
   ipcMain.handle('code', event => {
     if (trusted(event)) return shell.openExternal('https://ddfile.tw/ai-tee');
   });
-  const download = 'https://ddfile.tw/api/ai-tee/download';
+  const {autoUpdater} = updater;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.on('error', () => {});
+  let updateVersion;
   ipcMain.handle('version', event => trusted(event) ? app.getVersion() : null);
   ipcMain.handle('check-update', async event => {
     if (!trusted(event)) return null;
-    const response = await fetch(download, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
-    const latest = /AI-Tee-(\d+\.\d+\.\d+)-win-x64\.exe/i.exec(response.headers.get('content-disposition') || '')?.[1];
-    if (!response.ok || !latest) throw new Error('update_unavailable');
-    const current = app.getVersion().split('.').map(Number);
-    const parts = latest.split('.').map(Number);
-    const index = parts.findIndex((part, i) => part !== current[i]);
-    return index >= 0 && parts[index] > current[index] ? latest : null;
+    if (!app.isPackaged) return null;
+    const result = await autoUpdater.checkForUpdates();
+    updateVersion = result?.isUpdateAvailable ? result.updateInfo.version : null;
+    return updateVersion;
   });
-  ipcMain.handle('download-update', event => {
-    if (trusted(event)) return shell.openExternal(download);
+  ipcMain.handle('download-update', async event => {
+    if (!trusted(event) || !updateVersion || closing) return;
+    await autoUpdater.downloadUpdate();
+    if (closing) return;
+    closing = true;
+    await stop();
+    autoUpdater.quitAndInstall(false, true);
   });
   ipcMain.handle('disconnect', event => { if (trusted(event)) return stop(); });
   window.on('close', event => {
-    event.preventDefault();
     if (closing) return;
+    event.preventDefault();
     closing = true;
     void stop().finally(() => window.destroy());
   });
