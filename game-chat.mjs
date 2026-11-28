@@ -10,10 +10,15 @@ export function gameWhisperLine(name, text) {
 }
 
 export function gameServerAnswer(question, authorId, players, mapName, authorInfo) {
+  question = question.trim().replace(/\s+/gu, ' ')
+    .replace(/^(?:подскажи(?:те)?|скажи(?:те)?|please|bitte)[, ]+|^请问[，, ]*/iu, '')
+    .replace(/[, ]+(?:пожалуйста|please|bitte)([?!.]*)$/iu, '$1');
   const ru = /\p{Script=Cyrillic}/u.test(question);
   const zh = /\p{Script=Han}/u.test(question);
   const de = /^(?:mein|welch|was|wer|skinfarben|clan von)/iu.test(question);
   const local = (en, russian, german, chinese) => zh ? chinese : ru ? russian : de ? german : en;
+  const readOnly = !/^(?:поменяй|измени|установи|set|change|switch|ändere|wechsel|更换|修改)(?:\s|(?=皮肤|颜色|战队))/iu.test(question);
+  if (!readOnly) return null;
   const deMap = /^(?:auf welcher (?:map|karte) (?:sind wir|bin ich)|welche (?:map|karte) spielen wir(?: gerade)?|aktuelle (?:map|karte))[?!]*$/iu.test(question);
   const zhMap = /^(?:我们现在在哪张地图|我们在哪张地图|现在(?:是)?哪张地图|当前地图)[?？!！]*$/u.test(question);
   const ruMap = /^(?:на какой карте (?:мы|я)(?: (?:сейчас|щас))?(?: (?:нахожусь|находимся|играю|играем))?|какая (?:сейчас|щас) карта|текущая карта)[?!]*$/iu.test(question);
@@ -31,7 +36,7 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
     return shown ? local('Visible players ', 'Вижу ', 'Sichtbare Spieler ', '可见玩家 ') + names.length + ': ' + shown +
       (names.length > 8 ? ' +' + (names.length - 8) : '') : local('No players visible.', 'Не вижу игроков.', 'Keine Spieler sichtbar.', '当前没有可见玩家。');
   }
-  const ownClan = /^(?:какой у меня клан|мой клан|what(?:'s| is) my clan|my clan|mein clan|was ist mein clan|我的战队)[?？!！]*$/iu.test(question);
+  const ownClan = /^(?:какой (?:у меня клан|мой клан)|в каком клане я(?: сейчас)?|мой клан|what(?:'s| is) my clan|what clan am i in|my clan|mein clan|was ist mein clan|in welchem clan bin ich|我的战队|我在哪个战队)[?？!！]*$/iu.test(question);
   const namedClan = /^(?:какой клан у|клан игрока|clan of|what(?:'s| is) the clan of|clan von|welchen clan hat)\s+(.+)$/iu.exec(question)?.[1]?.trim() ||
     /^(.+?)\s*的战队[?？!！]*$/u.exec(question)?.[1]?.trim();
   const clan = ownClan || Boolean(namedClan);
