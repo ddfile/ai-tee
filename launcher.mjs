@@ -64,7 +64,7 @@ async function connect(address, password, code, ownerNickname, guests) {
   const match = /^(?:ddnet:\/\/)?([a-z0-9.-]+)(?::([0-9]{1,5}))?$/i.exec(address.trim());
   const port = Number(match?.[2] ?? 8303);
   if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
-  const active = { abort: new AbortController(), playerTimers: new Map(), lastAskByPlayer: new Map(), conversations: new Map(), greetedRudra: false };
+  const active = { abort: new AbortController(), playerTimers: new Map(), conversations: new Map(), greetedRudra: false };
   const greetings = createGameGreetings();
   const stopwatch = createGameStopwatches();
   const translationDrafts = new Map();
@@ -494,8 +494,6 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const report = /^(?:report|репорт|(?:неверный|неправильный)\s+ответ)(?:[.!?]*|\s*[-–—,:]\s*\S.*)$/iu.test(question);
-      if (!report && !watchChoice && now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
-      if (!report) active.lastAskByPlayer.set(client_id, now);
       active.lastReply = now;
       active.pending = true;
       try {

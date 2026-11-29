@@ -96,9 +96,6 @@ export function createGameGreetings(now = Date.now) {
     },
     address(message, name) {
       if (!greeted.has(name)) return message;
-      const direct = /^AI Tee:\s*(.*)$/iu.exec(message);
-      if (direct && hello.test(direct[1])) return '';
-      if (hello.test(message)) return '';
       const directFollowup = /^AI Tee:\s*(?:привет(?:ик)?|здравствуй(?:те)?|hi|hey|hello|yo|hallo|你好)[,.!，！]+\s*(\S.*)$/iu.exec(message);
       if (directFollowup) return 'AI Tee: ' + directFollowup[1];
       const salutation = /^(привет(?:ик)?|здравствуй(?:те)?|здарова|hi|hey|hello|yo|hallo|你好)[,，\s]+AI Tee(?=$|[,.!:，！：\s])[,.!:，！：\s]*(.*)$/iu.exec(message);
