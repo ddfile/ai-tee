@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
@@ -81,7 +83,20 @@ async function connect(address, password, code, ownerNickname, guests) {
   const port = Number(match?.[2] ?? 8303);
   if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
   const active = { abort: new AbortController(), playerTimers: new Map(), conversations: new Map(), greetedRudra: false };
-  const greetings = createGameGreetings();
+  const greetingFile = join(app.getPath('userData'), 'game-greetings.json');
+  const greeted = new Map();
+  try {
+    const entries = JSON.parse(readFileSync(greetingFile, 'utf8'));
+    for (const [name, at] of entries) {
+      if (typeof name === 'string' && Number.isFinite(at) && at <= Date.now()) greeted.set(name, at);
+    }
+  } catch {}
+  const greetings = createGameGreetings(Date.now, greeted, entries => {
+    try {
+      writeFileSync(greetingFile + '.tmp', JSON.stringify([...entries]));
+      renameSync(greetingFile + '.tmp', greetingFile);
+    } catch {}
+  });
   const stopwatch = createGameStopwatches();
   const translationDrafts = new Map();
   const translationPreferences = new Map();

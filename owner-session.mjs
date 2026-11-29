@@ -76,26 +76,28 @@ export function ownerLeftInChat(event, nickname) {
       event.message.startsWith("'" + nickname + "' has left the game ("));
 }
 
-export function createGameGreetings(now = Date.now) {
-  const greeted = new Set();
+export function createGameGreetings(now = Date.now, greeted = new Map(), save = () => {}) {
+  const greetedToday = name => now() - (greeted.get(name) ?? -Infinity) < 86400000;
   let lastGreeting = -Infinity;
   const hello = /^(?:привет(?:ик)?|здравствуй(?:те)?|здарова|hi|hey|hello|yo|hallo|你好)[.!！👋\s]*$/iu;
   return {
     join(event, memberNicks) {
       if (event.client_id !== -1 || event.team !== 0) return '';
       const name = /^(?:\*\*\* )?'([^\u0000-\u001f\u007f]+)' entered and joined the game$/u.exec(event.message)?.[1];
-      if (!name || name.startsWith('/') || name === 'AI Tee' || /^nameless tee(?: \(\d+\))?$/iu.test(name) || !memberNicks.has(name) || greeted.has(name)) return '';
+      if (!name || name.startsWith('/') || name === 'AI Tee' || /^nameless tee(?: \(\d+\))?$/iu.test(name) || !memberNicks.has(name) || greetedToday(name)) return '';
       return now() - lastGreeting < 60000 ? '' : name;
     },
     greet(name) {
       const time = now();
-      if (greeted.has(name) || time - lastGreeting < 60000) return '';
-      greeted.add(name);
+      if (greetedToday(name) || time - lastGreeting < 60000) return '';
+      for (const [nick, at] of greeted) if (time - at >= 86400000) greeted.delete(nick);
+      greeted.set(name, time);
+      save(greeted);
       lastGreeting = time;
       return `${name}: o/`;
     },
     address(message, name) {
-      if (!greeted.has(name)) return message;
+      if (!greetedToday(name)) return message;
       const directFollowup = /^AI Tee:\s*(?:привет(?:ик)?|здравствуй(?:те)?|hi|hey|hello|yo|hallo|你好)[,.!，！]+\s*(\S.*)$/iu.exec(message);
       if (directFollowup) return 'AI Tee: ' + directFollowup[1];
       const salutation = /^(привет(?:ик)?|здравствуй(?:те)?|здарова|hi|hey|hello|yo|hallo|你好)[,，\s]+AI Tee(?=$|[,.!:，！：\s])[,.!:，！：\s]*(.*)$/iu.exec(message);
