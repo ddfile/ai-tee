@@ -81,7 +81,7 @@ async function connect(address, password, code, ownerNickname, guests) {
     });
     const request = payload => active.leaseRequest(payload, AbortSignal.any([active.abort.signal, AbortSignal.timeout(12000)]));
     const refreshRoster = async action => {
-      const response = await request(action === 'claim' ? { action, guests } : { action });
+      const response = await request(action === 'claim' ? { action, guests, ownerNickname } : { action });
       if (response.status === 401 || response.status === 403) throw new Error('access_denied');
       if (response.status === 409) throw new Error(action === 'claim' ? 'server_occupied' : 'lease_lost');
       const data = await response.json();
@@ -273,6 +273,10 @@ async function connect(address, password, code, ownerNickname, guests) {
         active.lastReply = Date.now();
         say(formatReply(translationText(en, ru))[0]);
       };
+      if (/^(?:метка|bookmark|mark live)(?=$|[ .,!?—–:-])/iu.test(question) && !isOwner) {
+        translationNotice('Only the session owner can add LIVE bookmarks.', 'Метки LIVE может добавить владелец сессии.');
+        return;
+      }
       const preference = authorized ? readTranslationPreference(question) : null;
       if (preference) {
         if (preference.language === undefined) {
@@ -415,7 +419,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         say(formatReply(reply)[0]);
         return;
       }
-      const report = /^(?:report|репорт|(?:неверный|неправильный)\s+ответ)[.!?]*$/iu.test(question);
+      const report = /^(?:report|репорт|(?:неверный|неправильный)\s+ответ)(?:[.!?]*|\s*[-–—,:]\s*\S.*)$/iu.test(question);
       if (!report && !watchChoice && now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
       if (!report) active.lastAskByPlayer.set(client_id, now);
       active.lastReply = now;
