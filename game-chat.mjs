@@ -1,5 +1,22 @@
 const limit = 124;
 
+const translationLanguages = {
+  ru: /^(?:ru|russian|русский)$/iu,
+  en: /^(?:en|english|английский)$/iu,
+  de: /^(?:de|german|deutsch|немецкий)$/iu,
+  zh: /^(?:zh|cn|chinese|简体中文|(?:упрощ[её]нный )?китайский)$/iu,
+};
+
+export function readGameTranslation(question) {
+  if (!/^(?:translate|переведи)(?:\s|$)/iu.test(question)) return null;
+  const match = /^(?:translate|переведи)\s+(?:(?:for|для)\s+(.+?)\s+)?(?:to|into|на)\s+([^:]+):\s*(\S.*)$/iu.exec(question);
+  const language = match && Object.keys(translationLanguages).find(code => translationLanguages[code].test(match[2].trim()));
+  const text = match?.[3].trim();
+  if (!language || !text || [...text].length > limit) return {};
+  const recipient = match[1]?.trim().replace(/^["«“](.+)["»”]$/u, '$1') || '';
+  return { language, text, recipient };
+}
+
 export function gameWhisperLine(name, text) {
   const target = name.replace(/["\\]/g, '\\$&');
   const prefix = `/w "${target}" `;

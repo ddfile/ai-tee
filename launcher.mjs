@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer } from './game-chat.mjs';
+import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
@@ -53,6 +53,7 @@ async function connect(address, password, code, ownerNickname, guests) {
   if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
   const active = { abort: new AbortController(), playerTimers: new Map(), lastAskByPlayer: new Map(), conversations: new Map(), greetedRudra: false };
   const greetings = createGameGreetings();
+  const translationDrafts = new Map();
   session = active;
   show('connecting', 'Connecting…');
   active.timeout = setTimeout(() => void stop('Connection timed out', 'error'), 20000);
@@ -182,7 +183,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       const saved = active.conversations.get(conversationKey);
       const watchChoice = saved?.name === name && saved.dialogue?.kind === 'game-watch' &&
         Date.now() - saved.dialogue.at < 120000 && /^(?:AI Tee:\s*)?[123][.!?]?$/iu.test(message.trim());
-      const ready = Date.now() - (active.lastReply || 0) >= (watchChoice ? 1000 : 4500) && !active.pending;
+      const confirmsTranslation = whisper && /^send[.!]?$/iu.test(message.trim());
+      const ready = Date.now() - (active.lastReply || 0) >= (watchChoice || confirmsTranslation ? 1000 : 4500) && !active.pending;
       if (!whisper && !watchChoice && !/^AI Tee:\s*\S/i.test(message)) {
         if (!dnd.size) return;
         const notice = dnd.mention(message, name, ready);
@@ -245,6 +247,41 @@ async function connect(address, password, code, ownerNickname, guests) {
       }
       if (!active.nicks.has(name)) return;
       const snapshot = client.SnapshotUnpacker;
+      const findRecipient = target => {
+        const matches = snapshot.AllObjPlayerInfo.filter(player => !player.local &&
+          snapshot.getObjClientInfo(player.client_id)?.name === target);
+        return matches.length === 1 ? matches[0].client_id : undefined;
+      };
+      const translationText = (en, ru) => /\p{Script=Cyrillic}/u.test(question) ? ru : en;
+      const translationNotice = (en, ru) => {
+        active.lastReply = Date.now();
+        say(formatReply(translationText(en, ru))[0]);
+      };
+      if (confirmsTranslation) {
+        const draft = translationDrafts.get(client_id);
+        if (draft?.sender !== name || draft.until <= Date.now()) {
+          translationDrafts.delete(client_id);
+          translationNotice('No active translation draft.', 'Нет активного черновика перевода.');
+          return;
+        }
+        translationDrafts.delete(client_id);
+        if (findRecipient(draft.recipient) !== draft.recipientId || draft.recipientId === undefined) {
+          translationNotice('Recipient is no longer available.', 'Получатель больше не доступен.');
+          return;
+        }
+        active.lastReply = Date.now();
+        client.game.Say(draft.line);
+        return;
+      }
+      const translation = readGameTranslation(question);
+      const recipientId = translation?.recipient ? findRecipient(translation.recipient) : undefined;
+      if (translation && (!translation.language || translation.recipient && (recipientId === undefined || recipientId === client_id ||
+        translation.recipient.startsWith('/')))) {
+        if (!translation.language) translationNotice('Use: translate for Nick to DE: text', 'Пример: переведи для Nick на DE: текст');
+        else translationNotice('Give the exact nickname of another player on this server.', 'Укажи точный ник другого игрока на сервере.');
+        return;
+      }
+      if (translation && whisper) translationDrafts.delete(client_id);
       const localId = snapshot.AllObjPlayerInfo.find(player => player.local)?.client_id;
       const visiblePlayers = snapshot.AllObjClientInfo.filter(player =>
         player.id !== localId && typeof player.name === 'string' && player.name.trim());
@@ -344,8 +381,9 @@ async function connect(address, password, code, ownerNickname, guests) {
           method: 'POST',
           redirect: 'error',
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
-          body: JSON.stringify({ question, nickname: name, server, instance, sessionVersion: 1,
-            ...(report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1 }) }),
+          body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
+            ...(translation ? { action: 'translate', language: translation.language }
+              : report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1 }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
@@ -356,7 +394,46 @@ async function connect(address, password, code, ownerNickname, guests) {
         const data = await response.json();
         if (response.status === 403 && data.error === 'ddfile_nickname_required') return;
         if (!response.ok) {
+          if (translation) {
+            if (response.status === 429) translationNotice('Translation limit reached.', 'Лимит переводов исчерпан.');
+            else translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
+            return;
+          }
           say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
+          return;
+        }
+        if (translation) {
+          const { recipient, language } = translation;
+          const translated = typeof data.translation === 'string' ? data.translation.trim() : '';
+          if (!translated || /[\p{Cc}\p{Cf}]/u.test(translated)) {
+            translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
+            return;
+          }
+          if (recipient && findRecipient(recipient) !== recipientId) {
+            translationNotice('Recipient is no longer available.', 'Получатель больше не доступен.');
+            return;
+          }
+          const code = language === 'zh' ? 'CN' : language.toUpperCase();
+          const preview = code + ' · ' + translated + (recipient ? ' · send' : '');
+          const directed = translated + ` (${name} · ${code})`;
+          const publicLine = recipient ? recipient + ': ' + directed : nickname + ': ' + preview;
+          const privateLine = recipient ? gameWhisperLine(recipient, directed) : '';
+          const previewLine = whisper ? gameWhisperLine(name, preview) : '';
+          const fits = whisper ? previewLine.endsWith(' ' + preview) && (!recipient || privateLine.endsWith(' ' + directed))
+            : [...publicLine].length <= 124;
+          if (!fits) {
+            translationNotice('Translation won’t fit. Shorten the original.', 'Перевод не помещается. Сократи исходный текст.');
+            return;
+          }
+          if (whisper) {
+            if (findRecipient(name) !== client_id) return;
+            for (const [id, draft] of translationDrafts) {
+              if (draft.until <= Date.now()) translationDrafts.delete(id);
+            }
+            if (recipient) translationDrafts.set(client_id, { sender: name, recipient, recipientId, line: privateLine, until: Date.now() + 120000 });
+            client.game.Say(previewLine);
+          } else client.game.Say(publicLine);
+          active.lastReply = Date.now();
           return;
         }
         if (typeof data.mapLink === 'string' &&
