@@ -76,14 +76,18 @@ export function ownerLeftInChat(event, nickname) {
       event.message.startsWith("'" + nickname + "' has left the game ("));
 }
 
+export function gameJoinName(event) {
+  if (event.client_id !== -1 || event.team !== 0) return '';
+  return /^(?:\*\*\* )?'([^\u0000-\u001f\u007f]+)' entered and joined the game$/u.exec(event.message)?.[1] || '';
+}
+
 export function createGameGreetings(now = Date.now, greeted = new Map(), save = () => {}) {
   const greetedToday = name => now() - (greeted.get(name) ?? -Infinity) < 86400000;
   let lastGreeting = -Infinity;
   const hello = /^(?:привет(?:ик)?|здравствуй(?:те)?|здарова|hi|hey|hello|yo|hallo|你好)[.!！👋\s]*$/iu;
   return {
     join(event, memberNicks) {
-      if (event.client_id !== -1 || event.team !== 0) return '';
-      const name = /^(?:\*\*\* )?'([^\u0000-\u001f\u007f]+)' entered and joined the game$/u.exec(event.message)?.[1];
+      const name = gameJoinName(event);
       if (!name || name.startsWith('/') || name === 'AI Tee' || /^nameless tee(?: \(\d+\))?$/iu.test(name) || !memberNicks.has(name) || greetedToday(name)) return '';
       return now() - lastGreeting < 60000 ? '' : name;
     },

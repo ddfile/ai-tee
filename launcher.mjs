@@ -8,7 +8,7 @@ import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
   readTranslationPreference, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
-import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat } from './owner-session.mjs';
+import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 
 let window, session, lastDiagnostic;
 let closing = false;
@@ -240,17 +240,27 @@ async function connect(address, password, code, ownerNickname, guests) {
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local) return;
       if (client_id < 0) {
-        if (active.greetingTimer || active.pending || Date.now() - (active.lastReply || 0) < 4500) return;
+        const joiningName = gameJoinName(event);
+        const pendingName = active.greetingName;
+        if (active.greetingTimer && (joiningName || (pendingName && ownerLeftInChat({
+          ...event, message: event.message.replace(/^\*\*\* /u, ''),
+        }, pendingName)))) {
+          clearTimeout(active.greetingTimer);
+          active.greetingTimer = undefined;
+        }
+        if (!joiningName || active.pending || Date.now() - (active.lastReply || 0) < 4500) return;
         const joining = greetings.join(event, active.memberNicks);
         if (!joining) return;
+        active.greetingName = joining;
         active.greetingTimer = setTimeout(() => {
           active.greetingTimer = undefined;
           if (session !== active || active.stopping || !active.online || active.pending ||
             Date.now() - (active.lastReply || 0) < 4500 ||
             (active.ownerState && active.ownerState() !== 'present') || !active.memberNicks.has(joining)) return;
           const snapshot = client.SnapshotUnpacker;
-          if (!snapshot.AllObjPlayerInfo.some(player => !player.local &&
-            snapshot.getObjClientInfo(player.client_id)?.name === joining)) return;
+          const matching = snapshot.AllObjPlayerInfo.filter(player => !player.local &&
+            snapshot.getObjClientInfo(player.client_id)?.name === joining);
+          if (matching.length !== 1) return;
           const greeting = greetings.greet(joining);
           if (greeting) client.game.Say(greeting);
         }, 1000);
