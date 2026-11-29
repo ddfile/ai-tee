@@ -217,7 +217,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         const help = /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch · watch map "Anima" · watch on DDNet · ссылка на карту Anima' : 'watch · watch map "Anima" · watch on DDNet · map link Anima')
           : /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
           : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
-          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · help timer · reset · report · help dnd'
+          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · help timer · reset · репорт · help dnd'
           : 'map · skin · clan · players · watch · help timer · reset · report · help dnd';
         say(formatReply(help)[0]);
         return;
@@ -313,7 +313,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         say(formatReply(reply)[0]);
         return;
       }
-      const report = /^(?:report|неверный ответ)[.!?]*$/iu.test(question);
+      const report = /^(?:report|репорт|(?:неверный|неправильный)\s+ответ)[.!?]*$/iu.test(question);
       if (!report && !watchChoice && now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
       if (!report) active.lastAskByPlayer.set(client_id, now);
       active.lastReply = now;
