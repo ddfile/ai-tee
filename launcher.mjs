@@ -524,6 +524,10 @@ async function connect(address, password, code, ownerNickname, guests) {
           say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
           return;
         }
+        if (active.ddfileUnavailable) {
+          active.ddfileUnavailable = false;
+          show('online', active.ownerState ? 'Connected · following ' + ownerNickname : 'Connected');
+        }
         if (translation) {
           const { recipient, language } = translation;
           const translated = typeof data.translation === 'string' ? data.translation.trim() : '';
@@ -593,6 +597,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         sendSecond(second);
       } catch {
         if (session === active && !active.stopping && (!active.ownerState || active.ownerState() === 'present')) {
+          active.ddfileUnavailable = true;
           show('online', 'Connected · DDFile is temporarily unavailable');
           active.lastReply = Date.now();
           say(formatReply(/\p{Script=Cyrillic}/u.test(question)
