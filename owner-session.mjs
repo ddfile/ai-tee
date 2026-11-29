@@ -75,3 +75,32 @@ export function ownerLeftInChat(event, nickname) {
     (event.message === "'" + nickname + "' has left the game" ||
       event.message.startsWith("'" + nickname + "' has left the game ("));
 }
+
+export function createGameGreetings(now = Date.now) {
+  const greeted = new Set();
+  let lastGreeting = -Infinity;
+  const hello = /^(?:привет(?:ик)?|здравствуй(?:те)?|здарова|hi|hey|hello|yo|hallo|你好)[.!！👋\s]*$/iu;
+  return {
+    join(event, memberNicks) {
+      if (event.client_id !== -1 || event.team !== 0) return '';
+      const name = /^(?:\*\*\* )?'([^\u0000-\u001f\u007f]+)' entered and joined the game$/u.exec(event.message)?.[1];
+      if (!name || name === 'AI Tee' || !memberNicks.has(name) || greeted.has(name)) return '';
+      const time = now();
+      if (time - lastGreeting < 60000) return '';
+      greeted.add(name);
+      lastGreeting = time;
+      return `Привет, ${name}! 👋`;
+    },
+    address(message, name) {
+      if (!greeted.has(name)) return message;
+      const direct = /^AI Tee:\s*(.*)$/iu.exec(message);
+      if (direct && hello.test(direct[1])) return '';
+      if (hello.test(message)) return '';
+      const directFollowup = /^AI Tee:\s*(?:привет(?:ик)?|здравствуй(?:те)?|hi|hey|hello|yo|hallo|你好)[,.!，！]+\s*(\S.*)$/iu.exec(message);
+      if (directFollowup) return 'AI Tee: ' + directFollowup[1];
+      const salutation = /^(привет(?:ик)?|здравствуй(?:те)?|здарова|hi|hey|hello|yo|hallo|你好)[,，\s]+AI Tee(?=$|[,.!:，！：\s])[,.!:，！：\s]*(.*)$/iu.exec(message);
+      if (salutation) return !salutation[2] || /^👋[.!]*$/u.test(salutation[2]) ? '' : 'AI Tee: ' + salutation[2];
+      return message;
+    },
+  };
+}

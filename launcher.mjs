@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer } from './game-chat.mjs';
-import { createGameDnd, trackOwner, ownerLeftInChat } from './owner-session.mjs';
+import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
 let closing = false;
@@ -51,6 +51,7 @@ async function connect(address, password, code, ownerNickname, guests) {
   const port = Number(match?.[2] ?? 8303);
   if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
   const active = { abort: new AbortController(), playerTimers: new Map(), lastAskByPlayer: new Map(), conversations: new Map(), greetedRudra: false };
+  const greetings = createGameGreetings();
   session = active;
   show('connecting', 'Connecting…');
   active.timeout = setTimeout(() => void stop('Connection timed out', 'error'), 20000);
@@ -149,13 +150,22 @@ async function connect(address, password, code, ownerNickname, guests) {
         void stop('AI Tee disconnected · your player is no longer on this server');
         return;
       }
-      const {team,client_id,message,author} = event;
+      const {team,client_id,author} = event;
       const whisper = team === 3;
-      if (session !== active || active.stopping || !active.online || (team !== 0 && !whisper) || client_id < 0 ||
+      if (session !== active || active.stopping || !active.online || (team !== 0 && !whisper) ||
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local) return;
+      if (client_id < 0) {
+        if (!active.pending && Date.now() - (active.lastReply || 0) >= 4500) {
+          const greeting = greetings.join(event, active.memberNicks);
+          if (greeting) client.game.Say(greeting);
+        }
+        return;
+      }
       const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
       if (!name) return;
+      const message = greetings.address(event.message, name);
+      if (!message) return;
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
       const conversationKey = whisper ? 'whisper:' + client_id : client_id;
       const saved = active.conversations.get(conversationKey);
