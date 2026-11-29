@@ -157,8 +157,12 @@ async function connect(address, password, code, ownerNickname, guests) {
       const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
       if (!name) return;
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
-      const ready = Date.now() - (active.lastReply || 0) >= 4500 && !active.pending;
-      if (!whisper && !/^AI Tee:\s*\S/i.test(message)) {
+      const conversationKey = whisper ? 'whisper:' + client_id : client_id;
+      const saved = active.conversations.get(conversationKey);
+      const watchChoice = saved?.name === name && saved.dialogue?.kind === 'game-watch' &&
+        Date.now() - saved.dialogue.at < 120000 && /^(?:AI Tee:\s*)?[123][.!?]?$/iu.test(message.trim());
+      const ready = Date.now() - (active.lastReply || 0) >= (watchChoice ? 1000 : 4500) && !active.pending;
+      if (!whisper && !watchChoice && !/^AI Tee:\s*\S/i.test(message)) {
         if (!dnd.size) return;
         const notice = dnd.mention(message, name, ready);
         if (!notice) return;
@@ -169,7 +173,6 @@ async function connect(address, password, code, ownerNickname, guests) {
       const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
       if (!question || !ready) return;
       const nickname = name.replace(/^\/+/, '') || 'Player';
-      const conversationKey = whisper ? 'whisper:' + client_id : client_id;
       const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
       const formatReply = text => gameChatLines(nickname, text, replyBudget);
       const say = text => {
@@ -211,7 +214,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd|watch))?[.!?]*$/iu.test(question)) {
         active.lastReply = Date.now();
         const ru = /\p{Script=Cyrillic}/u.test(question);
-        const help = /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch: демо текущей карты · ссылка на карту Anima: страница карты' : 'watch: current map demo · map link Anima: map page')
+        const help = /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch · watch map "Anima" · watch on DDNet · ссылка на карту Anima' : 'watch · watch map "Anima" · watch on DDNet · map link Anima')
           : /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
           : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
           : ru ? 'map карта · skin скин · clan клан · players игроки · watch · help timer · reset · report · help dnd'
@@ -297,7 +300,6 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const now = Date.now();
-      const saved = active.conversations.get(conversationKey);
       const context = saved?.name === name && now - saved.at < 600000 ? saved : { name, history: [], dialogue: null };
       const remember = (reply, dialogue = null) => {
         const history = [...context.history, {role:'user',content:question}, {role:'assistant',content:reply.slice(0,500)}].slice(-4);
@@ -312,7 +314,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const report = /^(?:report|неверный ответ)[.!?]*$/iu.test(question);
-      if (!report && now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
+      if (!report && !watchChoice && now - (active.lastAskByPlayer.get(client_id) || 0) < 12000) return;
       if (!report) active.lastAskByPlayer.set(client_id, now);
       active.lastReply = now;
       active.pending = true;
@@ -322,7 +324,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           redirect: 'error',
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question, nickname: name, server, instance, sessionVersion: 1,
-            ...(report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName }) }),
+            ...(report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1 }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
@@ -336,14 +338,20 @@ async function connect(address, password, code, ownerNickname, guests) {
           say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
           return;
         }
-        if (typeof data.mapLink === 'string' && /^https:\/\/ddfile\.tw\/ddfile\/(?:ddnet|kog|ddrock)\/\S+$/u.test(data.mapLink)) {
+        if (typeof data.mapLink === 'string' &&
+          /^(?:https:\/\/ddfile\.tw\/ddfile\/(?:ddnet|kog|ddrock|teehistorian)\/\S+|https:\/\/ddnet\.org\/watch\/\?uuid=[a-f0-9-]{36})$/iu.test(data.mapLink)) {
           const message = nickname + ': ' + data.mapLink;
           const fits = whisper ? gameWhisperLine(name, data.mapLink).endsWith(' ' + data.mapLink) : [...message].length <= 124;
           if (fits) {
             if (whisper || Date.now() - (active.lastPublicMapLink || 0) >= 30000) {
               if (!whisper) active.lastPublicMapLink = Date.now();
               active.lastReply = Date.now();
+              remember(data.mapLink, data.dialogue);
+              active.conversations.get(conversationKey).feedbackReceipt = data.feedbackReceipt;
               say(message);
+            } else {
+              const [notice] = formatReply(data.mapLinkRetry);
+              if (notice) say(notice);
             }
             return;
           }
