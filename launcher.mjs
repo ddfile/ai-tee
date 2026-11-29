@@ -4,7 +4,8 @@ import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply } from './game-chat.mjs';
+import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
+  readTranslationPreference, pickGameMap } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
@@ -54,6 +55,7 @@ async function connect(address, password, code, ownerNickname, guests) {
   const active = { abort: new AbortController(), playerTimers: new Map(), lastAskByPlayer: new Map(), conversations: new Map(), greetedRudra: false };
   const greetings = createGameGreetings();
   const translationDrafts = new Map();
+  const translationPreferences = new Map();
   const translationThreads = new Map();
   const rememberTranslation = (whisper, from, to, targetId, language, token) => {
     if (!token || !/^(?:ru|en|de|zh)$/u.test(language)) return;
@@ -271,6 +273,26 @@ async function connect(address, password, code, ownerNickname, guests) {
         active.lastReply = Date.now();
         say(formatReply(translationText(en, ru))[0]);
       };
+      const preference = authorized ? readTranslationPreference(question) : null;
+      if (preference) {
+        if (preference.language === undefined) {
+          translationNotice('Use: translation language DE, EN, RU, CN or reset.', 'Пример: язык переводов DE, EN, RU, CN или сброс.');
+        } else if (!preference.language) {
+          translationPreferences.delete(name);
+          translationNotice('Default translation language cleared.', 'Язык переводов сброшен.');
+        } else {
+          translationPreferences.set(name, preference.language);
+          const label = preference.language === 'zh' ? 'CN' : preference.language.toUpperCase();
+          translationNotice('Translation language: ' + label, 'Язык переводов: ' + label);
+        }
+        return;
+      }
+      const pickedMap = authorized ? pickGameMap(question) : null;
+      if (pickedMap !== null) {
+        if (pickedMap) translationNotice(pickedMap, pickedMap);
+        else translationNotice('List 2–8 distinct maps, separated by commas.', 'Перечисли 2–8 разных карт через запятую.');
+        return;
+      }
       if (confirmsTranslation) {
         const draft = translationDrafts.get(client_id);
         if (draft?.sender !== name || draft.until <= Date.now()) {
@@ -295,7 +317,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       }
       const thread = availableThreads[0];
       const translation = replyTranslation ? { ...replyTranslation, recipient: thread.from, language: thread.language }
-        : readGameTranslation(question);
+        : readGameTranslation(question, translationPreferences.get(name) || '');
       const recipientId = translation?.recipient ? findRecipient(translation.recipient) : undefined;
       if (translation && (!translation.language || translation.recipient && (recipientId === undefined || recipientId === client_id ||
         translation.recipient.startsWith('/')))) {

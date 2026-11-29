@@ -7,16 +7,38 @@ const translationLanguages = {
   zh: /^(?:zh|cn|chinese|简体中文|(?:упрощ[её]нный )?китайский)$/iu,
 };
 
-export function readGameTranslation(question) {
-  if (!/^(?:translate|переведи)(?:\s|$)/iu.test(question)) return null;
+const translationCode = value => Object.keys(translationLanguages).find(code => translationLanguages[code].test(value.trim()));
+
+export function readTranslationPreference(question) {
+  const match = /^(?:язык переводов|translation language)\s+(\S.*)$/iu.exec(question);
+  if (!match) return null;
+  if (/^(?:reset|off|сброс|выкл)$/iu.test(match[1])) return { language: '' };
+  return { language: translationCode(match[1]) };
+}
+
+export function readGameTranslation(question, preferredLanguage = '') {
+  if (!/^(?:translate|переведи)(?:[\s:]|$)/iu.test(question)) return null;
   const match = /^(?:translate|переведи)\s+(?:to|into|на)\s+([^:]+?)\s+(?:for|для)\s+(.+?):\s*(\S.*)$/iu.exec(question);
   const standard = /^(?:translate|переведи)\s+(?:(?:for|для)\s+(.+?)\s+)?(?:to|into|на)\s+([^:]+):\s*(\S.*)$/iu.exec(question);
-  const fields = match ? [null, match[2], match[1], match[3]] : standard;
-  const language = fields && Object.keys(translationLanguages).find(code => translationLanguages[code].test(fields[2].trim()));
+  const short = /^(?:translate|переведи)(?:\s+(?:for|для)\s+(.+?))?\s*:\s*(\S.*)$/iu.exec(question);
+  const fields = match ? [null, match[2], match[1], match[3]] : standard ||
+    (short && !/(?:\b(?:to|into)|(?:^|\s)на)\s/iu.test(short[1] || '') ? [null, short[1], '', short[2]] : null);
+  const language = fields && (fields[2] ? translationCode(fields[2]) : translationCode(preferredLanguage));
   const text = fields?.[3].trim().replace(/^["«“](.+)["»”]$/u, '$1');
   if (!language || !text || [...text].length > limit) return {};
   const recipient = fields[1]?.trim().replace(/^["«“](.+)["»”]$/u, '$1') || '';
   return { language, text, recipient };
+}
+
+export function pickGameMap(question, random = Math.random) {
+  const match = /^(?:выбери(?: карту)? из|(?:pick|choose)(?: a map)? (?:from|between))\s+(.+)$/iu.exec(question.trim());
+  if (!match) return null;
+  const list = match[1].replace(/[?？!.]+$/u, '');
+  const options = [...new Set(list.split(/,(?=(?:[^"«»]*["«»][^"«»]*["«»])*[^"«»]*$)\s*(?:(?:и|and|or|или)\s+)?|\s+(?:и|and|or|или)\s+(?=(?:[^"«»]*["«»][^"«»]*["«»])*[^"«»]*$)/iu)
+    .map(value => value.trim().replace(/^["«](.+)["»]$/u, '$1'))
+    .filter(Boolean))];
+  if (options.length < 2 || options.length > 8 || options.some(value => value.length > 64 || /[\u0000-\u001f\u007f]/u.test(value))) return '';
+  return options[Math.floor(random() * options.length)];
 }
 
 export function readTranslationReply(question) {
