@@ -208,13 +208,14 @@ async function connect(address, password, code, ownerNickname, guests) {
         say(formatReply(reply)[0]);
         return;
       }
-      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd))?[.!?]*$/iu.test(question)) {
+      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd|watch))?[.!?]*$/iu.test(question)) {
         active.lastReply = Date.now();
         const ru = /\p{Script=Cyrillic}/u.test(question);
-        const help = /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
+        const help = /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch: демо текущей карты · ссылка на карту Anima: страница карты' : 'watch: current map demo · map link Anima: map page')
+          : /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
           : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
-          : ru ? 'map карта · skin скин · clan клан · players игроки · help timer · reset · report · help dnd'
-          : 'map · skin · clan · players · help timer · reset · report · help dnd';
+          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · help timer · reset · report · help dnd'
+          : 'map · skin · clan · players · watch · help timer · reset · report · help dnd';
         say(formatReply(help)[0]);
         return;
       }
@@ -321,7 +322,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           redirect: 'error',
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question, nickname: name, server, instance, sessionVersion: 1,
-            ...(report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue }) }),
+            ...(report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
@@ -334,6 +335,18 @@ async function connect(address, password, code, ownerNickname, guests) {
         if (!response.ok) {
           say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
           return;
+        }
+        if (typeof data.mapLink === 'string' && /^https:\/\/ddfile\.tw\/ddfile\/(?:ddnet|kog|ddrock)\/\S+$/u.test(data.mapLink)) {
+          const message = nickname + ': ' + data.mapLink;
+          const fits = whisper ? gameWhisperLine(name, data.mapLink).endsWith(' ' + data.mapLink) : [...message].length <= 124;
+          if (fits) {
+            if (whisper || Date.now() - (active.lastPublicMapLink || 0) >= 30000) {
+              if (!whisper) active.lastPublicMapLink = Date.now();
+              active.lastReply = Date.now();
+              say(message);
+            }
+            return;
+          }
         }
         const [first, second] = formatReply(data.reply);
         if (first) {
