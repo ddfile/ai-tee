@@ -1,16 +1,16 @@
 const limit = 124;
 
 export function readStopwatch(question) {
-  const q = question.trim().replace(/[?？.!！]+$/u, '').trim();
+  const q = question.trim().replace(/^(?:пожалуйста|please)[, ]+/iu, '').replace(/[?？.!！]+$/u, '').trim();
   if (/^(?:сколько (?:времени )?прошло|сколько натикало)$/iu.test(q)) return { action: 'status', ru: true };
   if (/^(?:how much time has passed|what(?:'s| is) the elapsed time)$/iu.test(q)) return { action: 'status', ru: false };
   const en = /^\/?stopwatch(?: (start|stop|status))?$/iu.exec(q) ||
-    /^(start|stop) (?:the )?stopwatch$/iu.exec(q);
-  if (en) return { action: en[1]?.toLowerCase() || 'start', ru: false };
+    /^(start|stop|set) (?:(?:the|a|my) )?stopwatch$/iu.exec(q);
+  if (en) return { action: en[1]?.toLowerCase() === 'set' ? 'start' : en[1]?.toLowerCase() || 'start', ru: false };
   const ru = /^\/?секундомер(?: (старт|стоп|статус))?$/iu.exec(q) ||
-    /^(запусти|останови|покажи)(?: (?:мой|этот))? секундомер$/iu.exec(q);
+    /^(запусти|установи|поставь|включи|останови|выключи|покажи)(?: (?:мой|этот))? секундомер$/iu.exec(q);
   if (!ru) return null;
-  return { action: ({ старт:'start', стоп:'stop', статус:'status', запусти:'start', останови:'stop', покажи:'status' })[ru[1]?.toLowerCase()] || 'start', ru: true };
+  return { action: ({ старт:'start', стоп:'stop', статус:'status', запусти:'start', установи:'start', поставь:'start', включи:'start', останови:'stop', выключи:'stop', покажи:'status' })[ru[1]?.toLowerCase()] || 'start', ru: true };
 }
 
 export function createGameStopwatches(now = () => performance.now()) {
@@ -126,7 +126,7 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
     /^(.+?)\s*的战队[?？!！]*$/u.exec(question)?.[1]?.trim();
   const clan = ownClan || Boolean(namedClan);
   const own = ownClan || /^(?:какой у меня скин|мой скин|какие у меня цвета(?: скина)?|какой у меня цвет(?: скина)?|(?:какие цвета|какой цвет) (?:у )?моего скина|what(?:'s| is) my skin(?: colou?r)?|my skin(?: colou?rs?)?|what are my skin colou?rs?|what colou?r is my skin|mein skin|meine skinfarben|welchen skin habe ich|welche farbe hat mein skin|我的皮肤(?:颜色)?|我的皮肤是什么颜色)[?？!！]*$/iu.test(question);
-  const namedAppearance = /^(?:(?:а|так) )?(?:какой (?:сейчас )?скин(?: сейчас)? у|что за скин(?: сейчас)? у|(?:какие цвета|какой цвет|цвета?) (?:у скина|скина|у))\s+(.+)$/iu.exec(question)?.[1]
+  const namedAppearance = /^(?:(?:а|так) )?(?:какой (?:сейчас )?скин(?: сейчас)? у|что за скин(?: сейчас)? у|(?:какие цвета|какой цвет|цвета?) (?:у скина|скина(?: у)?|у))\s+(.+)$/iu.exec(question)?.[1]
     || /^(?:skin (?:colou?rs? )?of|what(?:'s| is) the (?:current )?skin(?: colou?r)? of|what are the skin colou?rs? of|skinfarben von|welchen skin hat)\s+(.+)$/iu.exec(question)?.[1]
     || /^what skin is (.+?) (?:currently )?(?:using|wearing)[?!.]*$/iu.exec(question)?.[1]
     || /^(.+?)\s*的皮肤(?:颜色)?[?？!！]*$/u.exec(question)?.[1];
