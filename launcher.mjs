@@ -39,6 +39,7 @@ async function stop(message = 'Disconnected', state = 'idle', reason = 'connecti
   clearInterval(active.rosterTimer);
   clearTimeout(active.leaseTimer);
   clearTimeout(active.replyTimer);
+  clearTimeout(active.queuedChatTimer);
   clearTimeout(active.greetingTimer);
   for (const timer of active.playerTimers.values()) clearTimeout(timer.handle);
   show('stopping', 'Disconnecting…');
@@ -198,7 +199,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         }
       }, 200);
     });
-    client.on('message', async event => {
+    const handleChat = async (event, queued = false) => {
       if (session === active && active.ownerStatus === 'present' && ownerLeftInChat(event, ownerNickname)) {
         void stop('AI Tee disconnected · your player is no longer on this server');
         return;
@@ -245,6 +246,10 @@ async function connect(address, password, code, ownerNickname, guests) {
         active.lastReply = Date.now();
         client.game.Say(gameChatLines(name.replace(/^\/+/, '') || 'Player', notice)[0]);
         return;
+      }
+      if (active.greetingTimer) {
+        clearTimeout(active.greetingTimer);
+        active.greetingTimer = undefined;
       }
       const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
       if (!question) return;
@@ -298,7 +303,26 @@ async function connect(address, password, code, ownerNickname, guests) {
         say(formatReply(stopwatch(client_id, name, stopwatchCommand))[0]);
         return;
       }
-      if (!ready) return;
+      if (!ready) {
+        if (!queued && !active.queuedChatTimer && active.nicks.has(name)) {
+          const expires = Date.now() + 20000;
+          const retry = () => {
+            active.queuedChatTimer = undefined;
+            if (session !== active || active.stopping || Date.now() >= expires) return;
+            if (active.pending || Date.now() - (active.lastReply || 0) < 4500) {
+              active.queuedChatTimer = setTimeout(retry, 300);
+              return;
+            }
+            const snapshot = client.SnapshotUnpacker;
+            if (!snapshot.AllObjPlayerInfo.some(player => player.client_id === client_id && !player.local) ||
+                snapshot.getObjClientInfo(client_id)?.name !== name || !active.nicks.has(name)) return;
+            void handleChat(event, true);
+          };
+          active.queuedChatTimer = setTimeout(retry, 300);
+        }
+        return;
+      }
+
       const accessQuestion = /^(?:access|доступ|why.*(?:answer|respond|ignor)|почему.*(?:отвеч|игнор))/iu.test(question);
       if (accessQuestion) {
         active.lastReply = Date.now();
@@ -604,7 +628,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       } finally {
         active.pending = false;
       }
-    });
+    };
+    client.on('message', handleChat);
     client.on('disconnect', reason => {
       if (session !== active || active.stopping) return;
       const message = /password/i.test(reason) ? 'The server rejected the password' :
