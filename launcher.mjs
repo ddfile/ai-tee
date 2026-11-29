@@ -287,7 +287,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         player.id !== localId && typeof player.name === 'string' && player.name.trim());
       const shortcuts = {map:'current map',skin:'my skin',clan:'my clan'};
       const shortcut = question.toLowerCase();
-      const serverAnswer = gameServerAnswer(Object.hasOwn(shortcuts, shortcut) ? shortcuts[shortcut] : question,
+      const serverAnswer = !translation && gameServerAnswer(Object.hasOwn(shortcuts, shortcut) ? shortcuts[shortcut] : question,
         client_id, visiblePlayers, active.mapName, author.ClientInfo);
       if (serverAnswer) {
         const previous = active.conversations.get(conversationKey);
