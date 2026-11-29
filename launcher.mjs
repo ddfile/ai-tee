@@ -15,7 +15,22 @@ const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
 const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
 
 function show(state, message) {
-  if (!window.isDestroyed()) window.webContents.send('status', {state,message, diagnostic: state === 'error' && Boolean(lastDiagnostic)});
+  if (!window.isDestroyed()) window.webContents.send('status', {state,message, diagnostic: state !== 'stopping' && Boolean(lastDiagnostic)});
+}
+
+function recordAnswerFailure(active, started, phase, response, code) {
+  lastDiagnostic = [
+    'AI Tee ' + app.getVersion(),
+    'UTC: ' + new Date().toISOString(),
+    'Phase: ' + phase,
+    'Reason: ' + code,
+    'Elapsed ms: ' + Math.round(performance.now() - started),
+    'HTTP: ' + (response?.status ?? 'none'),
+    'Cloudflare Ray: ' + (response?.headers.get('cf-ray') || 'none'),
+    'Last renewal result: ' + (active.renewalResult || 'none'),
+  ].join('\n');
+  active.ddfileUnavailable = true;
+  show('online', 'Connected · DDFile is temporarily unavailable');
 }
 
 async function stop(message = 'Disconnected', state = 'idle', reason = 'connection_failed') {
@@ -520,8 +535,10 @@ async function connect(address, password, code, ownerNickname, guests) {
       const report = /^(?:report|репорт|(?:неверный|неправильный)\s+ответ)(?:[.!?]*|\s*[-–—,:]\s*\S.*)$/iu.test(question);
       active.lastReply = now;
       active.pending = true;
+      const started = performance.now();
+      let phase = 'request', response;
       try {
-        const response = await fetch(gameEndpoint, {
+        response = await fetch(gameEndpoint, {
           method: 'POST',
           redirect: 'error',
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
@@ -535,9 +552,15 @@ async function connect(address, password, code, ownerNickname, guests) {
           void stop('DDFile session expired. Reconnect with a new code.', 'error');
           return;
         }
+        phase = 'response_json';
         const data = await response.json();
+        phase = 'answer_delivery';
         if (response.status === 403 && data.error === 'ddfile_nickname_required') return;
         if (!response.ok) {
+          if (response.status >= 500 || response.status === 409) {
+            const code = typeof data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(data.error) ? data.error : 'http_error';
+            recordAnswerFailure(active, started, 'http_response', response, code);
+          }
           if (translation) {
             if (response.status === 429) translationNotice('Translation limit reached.', 'Лимит переводов исчерпан.');
             else translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
@@ -617,10 +640,12 @@ async function connect(address, password, code, ownerNickname, guests) {
           say(first);
         }
         sendSecond(second);
-      } catch {
+      } catch (error) {
         if (session === active && !active.stopping && (!active.ownerState || active.ownerState() === 'present')) {
-          active.ddfileUnavailable = true;
-          show('online', 'Connected · DDFile is temporarily unavailable');
+          const reason = error?.name === 'TimeoutError' ? 'timeout'
+            : phase === 'response_json' ? 'invalid_response'
+              : phase === 'answer_delivery' ? 'delivery_error' : 'network_error';
+          recordAnswerFailure(active, started, phase, response, reason);
           active.lastReply = Date.now();
           say(formatReply(/\p{Script=Cyrillic}/u.test(question)
             ? 'DDFile временно недоступен. Попробуй ещё раз.' : 'DDFile is temporarily unavailable. Please try again.')[0]);
