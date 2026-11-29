@@ -167,7 +167,8 @@ function splitAtWord(text, size) {
   return [first, text.slice(first.length).trimStart()];
 }
 
-export function gameChatLines(nickname, reply, budget = limit) {
+export function gameChatLines(nickname, reply, budget = limit, page = {}) {
+  page.remaining = "";
   const text = String(reply || '')
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, '$1')
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
@@ -180,7 +181,8 @@ export function gameChatLines(nickname, reply, budget = limit) {
   const continuation = '↳ ';
   const room = budget - [...continuation].length;
   if ([...rest].length <= room) return [prefix + first, continuation + rest];
-  const [second] = splitAtWord(rest, room - 1);
+  const [second, remaining] = splitAtWord(rest, room - 1);
+  page.remaining = remaining;
   return [prefix + first, continuation + second + '…'];
 }
 

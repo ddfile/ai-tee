@@ -234,8 +234,10 @@ async function connect(address, password, code, ownerNickname, guests) {
       const saved = active.conversations.get(conversationKey);
       const watchChoice = saved?.name === name && saved.dialogue?.kind === 'game-watch' &&
         Date.now() - saved.dialogue.at < 120000 && /^(?:AI Tee:\s*)?[123][.!?]?$/iu.test(message.trim());
+      const continuesReply = saved?.name === name && saved.remaining && Date.now() - saved.at < 600000 &&
+        /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim());
       const confirmsTranslation = whisper && /^send[.!]?$/iu.test(message.trim());
-      const ready = Date.now() - (active.lastReply || 0) >= (watchChoice || confirmsTranslation ? 1000 : 4500) && !active.pending;
+      const ready = Date.now() - (active.lastReply || 0) >= (watchChoice || confirmsTranslation || continuesReply ? 1000 : 4500) && !active.pending;
       if (!whisper && !watchChoice && !/^AI Tee:\s*\S/i.test(message)) {
         if (!dnd.size) return;
         const notice = dnd.mention(message, name, ready);
@@ -250,7 +252,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (!ready && !stopwatchCommand) return;
       const nickname = name.replace(/^\/+/, '') || 'Player';
       const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
-      const formatReply = text => gameChatLines(nickname, text, replyBudget);
+      const formatReply = (text, page) => gameChatLines(nickname, text, replyBudget, page);
       const say = text => {
         if (!whisper) {
           client.game.Say(text);
@@ -263,6 +265,16 @@ async function connect(address, password, code, ownerNickname, guests) {
         const prefix = nickname + ': ';
         const line = gameWhisperLine(name, text.startsWith(prefix) ? text.slice(prefix.length) : text);
         if (line) client.game.Say(line);
+      };
+      const sendSecond = second => {
+        if (second) {
+          active.lastReply = Date.now() + 4500;
+          active.replyTimer = setTimeout(() => {
+            if (session === active && !active.stopping && (!active.ownerState || active.ownerState() === 'present')) {
+              say(second);
+            }
+          }, 4500);
+        }
       };
       if (stopwatchCommand && active.nicks.has(name)) {
         // Capture the time at the command, independently of AI reply cooldowns.
@@ -460,6 +472,13 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const now = Date.now();
+      if (authorized && continuesReply) {
+        const [first, second] = formatReply(saved.remaining, saved);
+        active.lastReply = now;
+        say(first);
+        sendSecond(second);
+        return;
+      }
       const context = saved?.name === name && now - saved.at < 600000 ? saved : { name, history: [], dialogue: null };
       const remember = (reply, dialogue = null) => {
         const history = [...context.history, {role:'user',content:question}, {role:'assistant',content:reply.slice(0,500)}].slice(-4);
@@ -560,23 +579,17 @@ async function connect(address, password, code, ownerNickname, guests) {
             return;
           }
         }
-        const [first, second] = formatReply(data.reply);
+        const page = {};
+        const [first, second] = formatReply(data.reply, page);
         if (first) {
           if (!report) {
             remember([first.slice(nickname.length + 2), second?.replace(/^↳ /, '')].filter(Boolean).join(' '), data.dialogue);
-            active.conversations.get(conversationKey).feedbackReceipt = data.feedbackReceipt;
+            Object.assign(active.conversations.get(conversationKey), { feedbackReceipt: data.feedbackReceipt, remaining: page.remaining });
           }
           active.lastReply = Date.now();
           say(first);
         }
-        if (second) {
-          active.lastReply = Date.now() + 4500;
-          active.replyTimer = setTimeout(() => {
-            if (session === active && !active.stopping && (!active.ownerState || active.ownerState() === 'present')) {
-              say(second);
-            }
-          }, 4500);
-        }
+        sendSecond(second);
       } catch {
         if (session === active && !active.stopping) show('online', 'Connected · DDFile is temporarily unavailable');
       } finally {
