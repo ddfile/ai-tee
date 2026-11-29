@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer } from './game-chat.mjs';
-import { trackOwner, ownerLeftInChat, ownerDndNotice } from './owner-session.mjs';
+import { createGameDnd, trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
 let closing = false;
@@ -73,6 +73,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (response.status === 409) throw new Error(action === 'claim' ? 'server_occupied' : 'lease_lost');
       const data = await response.json();
       if (!response.ok || !Array.isArray(data.nicks) || typeof data.session !== 'string') throw new Error('roster_unavailable');
+      active.memberNicks = new Set(Array.isArray(data.memberNicks) ? data.memberNicks : []);
       credential = data.session;
       return new Set(data.nicks);
     };
@@ -100,7 +101,13 @@ async function connect(address, password, code, ownerNickname, guests) {
     const client = active.client = new tw.Client(ip, port, identity.name, {
       identity, password, ddnet_version: { version: 19000, release_version: '19.0.0' },
     });
-    client.on('map_change', ({ map_name }) => { active.mapName = map_name; });
+    const dnd = createGameDnd();
+    client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); });
+    client.on('snapshot', () => {
+      if (!dnd.size) return;
+      const snapshot = client.SnapshotUnpacker;
+      dnd.prune(new Map(snapshot.AllObjClientInfo.map(player => [player.id, player.name])), active.memberNicks);
+    });
     client.on('connected', () => {
       if (session !== active || active.stopping) return;
       clearTimeout(active.timeout);
@@ -148,23 +155,19 @@ async function connect(address, password, code, ownerNickname, guests) {
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local) return;
       const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
-      if (!name || Date.now() - (active.lastReply || 0) < 4500) return;
+      if (!name) return;
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
+      const ready = Date.now() - (active.lastReply || 0) >= 4500 && !active.pending;
       if (!whisper && !/^AI Tee:\s*\S/i.test(message)) {
-        if (!active.dnd || isOwner || active.pending) return;
-        const notice = ownerDndNotice(message, ownerNickname);
+        if (!dnd.size) return;
+        const notice = dnd.mention(message, name, ready);
         if (!notice) return;
-        const now = Date.now();
-        if (now - (active.dnd.get(name) || 0) < 60000) return;
-        for (const [sender, at] of active.dnd) if (now - at >= 60000) active.dnd.delete(sender);
-        if (active.dnd.size >= 256) return;
-        active.dnd.set(name, now);
-        active.lastReply = now;
+        active.lastReply = Date.now();
         client.game.Say(gameChatLines(name.replace(/^\/+/, '') || 'Player', notice)[0]);
         return;
       }
       const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
-      if (!question || active.pending) return;
+      if (!question || !ready) return;
       const nickname = name.replace(/^\/+/, '') || 'Player';
       const conversationKey = whisper ? 'whisper:' + client_id : client_id;
       const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
@@ -190,27 +193,28 @@ async function connect(address, password, code, ownerNickname, guests) {
           ': Questions use quota. Join DDFile Discord and match your in-game nickname. See ddfile.tw.'));
         return;
       }
-      const dndCommand = /^\/?dnd(?:\s+(on|off|status))?$/i.exec(question);
+      const dndCommand = /^\/?dnd(?:\s+(on|off|status|summary))?(?:\s+(\d{1,3})m)?$/i.exec(question);
       if (dndCommand) {
         active.lastReply = Date.now();
-        if (!isOwner) {
-          say(nickname + ': DND is available to the session owner.');
+        if (!isOwner && !active.memberNicks.has(name)) {
+          say(nickname + ': DND is available to DDFile participants and the session owner.');
           return;
         }
-        const action = dndCommand[1]?.toLowerCase();
-        if (action === 'on') active.dnd ??= new Map();
-        if (action === 'off') active.dnd = null;
-        say(nickname + ': AI Tee DND ' + (active.dnd ? 'on' : 'off') +
-          (action === 'on' ? '. Use /dnd 1 in DDNet too.' : '.'));
+        const action = dndCommand[1]?.toLowerCase() || 'status';
+        const minutes = Number(dndCommand[2]);
+        const reply = action === 'summary' && !whisper ? 'Use /w "AI Tee" dnd summary for a private reply.'
+          : dndCommand[2] && (action !== 'on' || minutes < 1 || minutes > 240) ? 'Use dnd on 1m to dnd on 240m.'
+          : dnd.command(client_id, name, isOwner, action, minutes);
+        say(formatReply(reply)[0]);
         return;
       }
-      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner))?[.!?]*$/iu.test(question)) {
+      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd))?[.!?]*$/iu.test(question)) {
         active.lastReply = Date.now();
         const ru = /\p{Script=Cyrillic}/u.test(question);
         const help = /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
-          : /\bowner[.!?]*$/i.test(question) ? 'Owner: dnd on/off/status. DDNet: /dnd 1 or /dnd 0.'
-          : ru ? 'map карта · skin скин · clan клан · players игроки · help timer · reset · report · help owner'
-          : 'map · skin · clan · players · help timer · reset · report · help owner';
+          : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
+          : ru ? 'map карта · skin скин · clan клан · players игроки · help timer · reset · report · help dnd'
+          : 'map · skin · clan · players · help timer · reset · report · help dnd';
         say(formatReply(help)[0]);
         return;
       }

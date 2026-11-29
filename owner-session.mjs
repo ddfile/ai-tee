@@ -27,6 +27,49 @@ export function ownerDndNotice(message, owner) {
     : owner + ' has Do Not Disturb on and may miss your message.';
 }
 
+export function createGameDnd(now = Date.now) {
+  const entries = new Map();
+  const cooldown = new Map();
+  return {
+    get size() { return entries.size; },
+    prune(players, memberNicks) {
+      for (const [id, entry] of entries) {
+        if (players.get(id) !== entry.name || (!entry.owner && !memberNicks.has(entry.name))) entries.delete(id);
+      }
+    },
+    clear() { entries.clear(); cooldown.clear(); },
+    command(id, name, owner, action, minutes) {
+      const saved = entries.get(id);
+      const entry = saved?.name === name ? saved : undefined;
+      if (action === 'on') {
+        entries.set(id, { name, owner, until: minutes ? now() + minutes * 60000 : Infinity, mentions: new Map() });
+        return 'AI Tee DND on' + (minutes ? ' for ' + minutes + 'm' : '') + '. In DDNet: /dnd 1.';
+      }
+      if (action === 'off' && entry) entry.until = 0;
+      if (action === 'summary') {
+        const names = [...(entry?.mentions || [])].sort((a,b) => b[1]-a[1]);
+        return names.length ? 'DND mentions: ' + names.slice(0,4).map(([sender,count]) => sender + ' (' + count + ')').join(', ')
+          + (names.length > 4 ? ' +' + (names.length - 4) : '') : 'No DND mentions recorded.';
+      }
+      return entry?.until > now() ? 'AI Tee DND on' + (Number.isFinite(entry.until) ? ' (' + Math.ceil((entry.until-now())/60000) + 'm left)' : '') + '.' : 'AI Tee DND off.';
+    },
+    mention(message, sender, canReply) {
+      const time = now();
+      const targets = [...entries.values()].filter(entry => entry.name !== sender && entry.until > time)
+        .sort((a,b) => b.name.length-a.name.length);
+      const addressed = targets.map(entry => ({entry,notice:ownerDndNotice(message,entry.name)})).filter(item => item.notice);
+      if (!addressed.length || addressed[0].entry.name === addressed[1]?.entry.name) return '';
+      const {entry,notice} = addressed[0];
+      if (entry.mentions.has(sender) || entry.mentions.size < 64) entry.mentions.set(sender,(entry.mentions.get(sender) || 0)+1);
+      if (!canReply || time < (cooldown.get(sender) ?? -Infinity) + 60000) return '';
+      for (const [name, at] of cooldown) if (time-at >= 60000) cooldown.delete(name);
+      if (cooldown.size >= 256) return '';
+      cooldown.set(sender,time);
+      return notice;
+    },
+  };
+}
+
 export function ownerLeftInChat(event, nickname) {
   return Boolean(nickname) && event.client_id === -1 &&
     (event.message === "'" + nickname + "' has left the game" ||
