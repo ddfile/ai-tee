@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
-  readTranslationPreference, pickGameMap } from './game-chat.mjs';
+  readTranslationPreference, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
@@ -54,6 +54,7 @@ async function connect(address, password, code, ownerNickname, guests) {
   if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
   const active = { abort: new AbortController(), playerTimers: new Map(), lastAskByPlayer: new Map(), conversations: new Map(), greetedRudra: false };
   const greetings = createGameGreetings();
+  const stopwatch = createGameStopwatches();
   const translationDrafts = new Map();
   const translationPreferences = new Map();
   const translationThreads = new Map();
@@ -119,7 +120,9 @@ async function connect(address, password, code, ownerNickname, guests) {
     client.on('snapshot', () => {
       if (!dnd.size) return;
       const snapshot = client.SnapshotUnpacker;
-      dnd.prune(new Map(snapshot.AllObjClientInfo.map(player => [player.id, player.name])), active.memberNicks);
+      const players = new Map(snapshot.AllObjClientInfo.map(player => [player.id, player.name]));
+      dnd.prune(players, active.memberNicks);
+      stopwatch.prune(players);
     });
     client.on('connected', () => {
       if (session !== active || active.stopping) return;
@@ -204,7 +207,9 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
-      if (!question || !ready) return;
+      if (!question) return;
+      const stopwatchCommand = readStopwatch(question);
+      if (!ready && !stopwatchCommand) return;
       const nickname = name.replace(/^\/+/, '') || 'Player';
       const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
       const formatReply = text => gameChatLines(nickname, text, replyBudget);
@@ -221,6 +226,16 @@ async function connect(address, password, code, ownerNickname, guests) {
         const line = gameWhisperLine(name, text.startsWith(prefix) ? text.slice(prefix.length) : text);
         if (line) client.game.Say(line);
       };
+      if (stopwatchCommand && active.nicks.has(name)) {
+        // Capture the time at the command, independently of AI reply cooldowns.
+        if (!active.stopwatchCommands) active.stopwatchCommands = new Map();
+        const now = performance.now();
+        if (now - (active.stopwatchCommands.get(client_id) ?? -Infinity) < 300) return;
+        active.stopwatchCommands.set(client_id, now);
+        say(formatReply(stopwatch(client_id, name, stopwatchCommand))[0]);
+        return;
+      }
+      if (!ready) return;
       const accessQuestion = /^(?:access|доступ|why.*(?:answer|respond|ignor)|почему.*(?:отвеч|игнор))/iu.test(question);
       if (accessQuestion) {
         active.lastReply = Date.now();
@@ -244,14 +259,15 @@ async function connect(address, password, code, ownerNickname, guests) {
         say(formatReply(reply)[0]);
         return;
       }
-      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd|watch))?[.!?]*$/iu.test(question)) {
+      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd|watch|stopwatch))?[.!?]*$/iu.test(question)) {
         active.lastReply = Date.now();
         const ru = /\p{Script=Cyrillic}/u.test(question);
-        const help = /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch · watch map "Anima" · watch on DDNet · ссылка на карту Anima' : 'watch · watch map "Anima" · watch on DDNet · map link Anima')
+        const help = /\bstopwatch[.!?]*$/i.test(question) ? 'stopwatch start · stopwatch status · stopwatch stop'
+          : /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch · watch map "Anima" · watch on DDNet · ссылка на карту Anima' : 'watch · watch map "Anima" · watch on DDNet · map link Anima')
           : /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
           : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
-          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · help timer · reset · репорт · help dnd'
-          : 'map · skin · clan · players · watch · help timer · reset · report · help dnd';
+          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · stopwatch · help timer · reset · репорт · help dnd'
+          : 'map · skin · clan · players · watch · stopwatch · help timer · reset · report · help dnd';
         say(formatReply(help)[0]);
         return;
       }

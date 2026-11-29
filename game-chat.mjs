@@ -1,5 +1,39 @@
 const limit = 124;
 
+export function readStopwatch(question) {
+  const q = question.trim().replace(/[?？.!！]+$/u, '').trim();
+  const en = /^\/?stopwatch(?: (start|stop|status))?$/iu.exec(q) ||
+    /^(start|stop) (?:the )?stopwatch$/iu.exec(q);
+  if (en) return { action: en[1]?.toLowerCase() || 'start', ru: false };
+  const ru = /^\/?секундомер(?: (старт|стоп|статус))?$/iu.exec(q) ||
+    /^(запусти|останови|покажи)(?: (?:мой|этот))? секундомер$/iu.exec(q);
+  if (!ru) return null;
+  return { action: ({ старт:'start', стоп:'stop', статус:'status', запусти:'start', останови:'stop', покажи:'status' })[ru[1]?.toLowerCase()] || 'start', ru: true };
+}
+
+export function createGameStopwatches(now = () => performance.now()) {
+  const entries = new Map();
+  const command = (id, nickname, { action, ru }) => {
+    const entry = entries.get(id);
+    const active = entry?.nickname === nickname ? entry : null;
+    if (action === 'start') {
+      if (active) return ru ? 'Секундомер уже запущен.' : 'Stopwatch is already running.';
+      entries.set(id, { nickname, startedAt: now() });
+      return ru ? 'Секундомер запущен.' : 'Stopwatch started.';
+    }
+    if (!active) return ru ? 'Секундомер не запущен.' : 'No stopwatch running.';
+    const seconds = Math.floor(Math.max(0, now() - active.startedAt) / 1000);
+    const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, '0')).join(':');
+    if (action === 'stop') entries.delete(id);
+    return (ru ? 'Прошло ' : 'Elapsed ') + time + '.';
+  };
+  command.prune = players => {
+    for (const [id, entry] of entries) if (players.get(id) !== entry.nickname) entries.delete(id);
+  };
+  return command;
+}
+
 const translationLanguages = {
   ru: /^(?:ru|russian|русский)$/iu,
   en: /^(?:en|english|английский)$/iu,
