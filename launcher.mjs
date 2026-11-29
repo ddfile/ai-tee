@@ -249,7 +249,6 @@ async function connect(address, password, code, ownerNickname, guests) {
       const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
       if (!question) return;
       const stopwatchCommand = readStopwatch(question);
-      if (!ready && !stopwatchCommand) return;
       const nickname = name.replace(/^\/+/, '') || 'Player';
       const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
       const formatReply = (text, page) => gameChatLines(nickname, text, replyBudget, page);
@@ -276,6 +275,20 @@ async function connect(address, password, code, ownerNickname, guests) {
           }, 4500);
         }
       };
+      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd|watch|stopwatch))?[.!?]*$/iu.test(question)) {
+        const now = Date.now();
+        if (now - (active.lastHelpReply ?? 0) < 4500) return;
+        active.lastHelpReply = now;
+        const ru = /\p{Script=Cyrillic}/u.test(question);
+        const help = /\bstopwatch[.!?]*$/i.test(question) ? 'stopwatch start · stopwatch status · stopwatch stop'
+          : /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch · watch map "Anima" · watch on DDNet · ссылка на карту Anima' : 'watch · watch map "Anima" · watch on DDNet · map link Anima')
+          : /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
+          : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
+          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · stopwatch · help timer · reset · репорт · help dnd'
+          : 'map · skin · clan · players · watch · stopwatch · help timer · reset · report · help dnd';
+        say(formatReply(help)[0]);
+        return;
+      }
       if (stopwatchCommand && active.nicks.has(name)) {
         // Capture the time at the command, independently of AI reply cooldowns.
         if (!active.stopwatchCommands) active.stopwatchCommands = new Map();
@@ -307,18 +320,6 @@ async function connect(address, password, code, ownerNickname, guests) {
           : dndCommand[2] && (action !== 'on' || minutes < 1 || minutes > 240) ? 'Use dnd on 1m to dnd on 240m.'
           : dnd.command(client_id, name, isOwner, action, minutes);
         say(formatReply(reply)[0]);
-        return;
-      }
-      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd|watch|stopwatch))?[.!?]*$/iu.test(question)) {
-        active.lastReply = Date.now();
-        const ru = /\p{Script=Cyrillic}/u.test(question);
-        const help = /\bstopwatch[.!?]*$/i.test(question) ? 'stopwatch start · stopwatch status · stopwatch stop'
-          : /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch · watch map "Anima" · watch on DDNet · ссылка на карту Anima' : 'watch · watch map "Anima" · watch on DDNet · map link Anima')
-          : /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
-          : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
-          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · stopwatch · help timer · reset · репорт · help dnd'
-          : 'map · skin · clan · players · watch · stopwatch · help timer · reset · report · help dnd';
-        say(formatReply(help)[0]);
         return;
       }
       const replyTranslation = readTranslationReply(question);
@@ -591,7 +592,12 @@ async function connect(address, password, code, ownerNickname, guests) {
         }
         sendSecond(second);
       } catch {
-        if (session === active && !active.stopping) show('online', 'Connected · DDFile is temporarily unavailable');
+        if (session === active && !active.stopping && (!active.ownerState || active.ownerState() === 'present')) {
+          show('online', 'Connected · DDFile is temporarily unavailable');
+          active.lastReply = Date.now();
+          say(formatReply(/\p{Script=Cyrillic}/u.test(question)
+            ? 'DDFile временно недоступен. Попробуй ещё раз.' : 'DDFile is temporarily unavailable. Please try again.')[0]);
+        }
       } finally {
         active.pending = false;
       }
