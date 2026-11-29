@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
-import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation } from './game-chat.mjs';
+import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
 let window, session;
@@ -54,6 +54,14 @@ async function connect(address, password, code, ownerNickname, guests) {
   const active = { abort: new AbortController(), playerTimers: new Map(), lastAskByPlayer: new Map(), conversations: new Map(), greetedRudra: false };
   const greetings = createGameGreetings();
   const translationDrafts = new Map();
+  const translationThreads = new Map();
+  const rememberTranslation = (whisper, from, to, targetId, language, token) => {
+    if (!token || !/^(?:ru|en|de|zh)$/u.test(language)) return;
+    const now = Date.now();
+    for (const [key, item] of translationThreads) if (item.until <= now) translationThreads.delete(key);
+    if (translationThreads.size >= 128) translationThreads.delete(translationThreads.keys().next().value);
+    translationThreads.set(JSON.stringify([whisper, to, from]), { whisper, from, to, targetId, language, token, until: now + 120000 });
+  };
   session = active;
   show('connecting', 'Connecting…');
   active.timeout = setTimeout(() => void stop('Connection timed out', 'error'), 20000);
@@ -245,7 +253,13 @@ async function connect(address, password, code, ownerNickname, guests) {
         say(formatReply(help)[0]);
         return;
       }
-      if (!active.nicks.has(name)) return;
+      const replyTranslation = readTranslationReply(question);
+      const availableThreads = replyTranslation ? [...translationThreads.values()].filter(item =>
+        item.whisper === whisper && item.to === name && item.targetId === client_id &&
+        item.until > Date.now() && (!replyTranslation.recipient || replyTranslation.recipient === item.from)) : [];
+      const authorized = active.nicks.has(name);
+      if (!authorized && !availableThreads.length &&
+        !(confirmsTranslation && translationDrafts.get(client_id)?.sender === name)) return;
       const snapshot = client.SnapshotUnpacker;
       const findRecipient = target => {
         const matches = snapshot.AllObjPlayerInfo.filter(player => !player.local &&
@@ -271,9 +285,17 @@ async function connect(address, password, code, ownerNickname, guests) {
         }
         active.lastReply = Date.now();
         client.game.Say(draft.line);
+        rememberTranslation(true, name, draft.recipient, draft.recipientId, draft.language, draft.relay);
         return;
       }
-      const translation = readGameTranslation(question);
+      if (replyTranslation && availableThreads.length !== 1) {
+        if (availableThreads.length > 1) translationNotice('Use reply Nick: text to choose the recipient.', 'Уточни кому: ответь Nick: текст.');
+        else translationNotice('No recent translation to reply to in this chat.', 'В этом чате нет недавнего перевода для ответа.');
+        return;
+      }
+      const thread = availableThreads[0];
+      const translation = replyTranslation ? { ...replyTranslation, recipient: thread.from, language: thread.language }
+        : readGameTranslation(question);
       const recipientId = translation?.recipient ? findRecipient(translation.recipient) : undefined;
       if (translation && (!translation.language || translation.recipient && (recipientId === undefined || recipientId === client_id ||
         translation.recipient.startsWith('/')))) {
@@ -382,7 +404,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           redirect: 'error',
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
-            ...(translation ? { action: 'translate', language: translation.language }
+            ...(translation ? { action: 'translate', language: translation.language, recipient: translation.recipient, whisper, relay: thread?.token }
               : report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1 }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
@@ -430,9 +452,13 @@ async function connect(address, password, code, ownerNickname, guests) {
             for (const [id, draft] of translationDrafts) {
               if (draft.until <= Date.now()) translationDrafts.delete(id);
             }
-            if (recipient) translationDrafts.set(client_id, { sender: name, recipient, recipientId, line: privateLine, until: Date.now() + 120000 });
+            if (recipient) translationDrafts.set(client_id, { sender: name, recipient, recipientId, line: privateLine,
+              language: data.sourceLanguage, relay: data.relay, until: Date.now() + 120000 });
             client.game.Say(previewLine);
-          } else client.game.Say(publicLine);
+          } else {
+            client.game.Say(publicLine);
+            if (recipient) rememberTranslation(false, name, recipient, recipientId, data.sourceLanguage, data.relay);
+          }
           active.lastReply = Date.now();
           return;
         }

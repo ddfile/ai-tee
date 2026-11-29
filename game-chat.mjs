@@ -9,12 +9,22 @@ const translationLanguages = {
 
 export function readGameTranslation(question) {
   if (!/^(?:translate|переведи)(?:\s|$)/iu.test(question)) return null;
-  const match = /^(?:translate|переведи)\s+(?:(?:for|для)\s+(.+?)\s+)?(?:to|into|на)\s+([^:]+):\s*(\S.*)$/iu.exec(question);
-  const language = match && Object.keys(translationLanguages).find(code => translationLanguages[code].test(match[2].trim()));
-  const text = match?.[3].trim();
+  const match = /^(?:translate|переведи)\s+(?:to|into|на)\s+([^:]+?)\s+(?:for|для)\s+(.+?):\s*(\S.*)$/iu.exec(question);
+  const standard = /^(?:translate|переведи)\s+(?:(?:for|для)\s+(.+?)\s+)?(?:to|into|на)\s+([^:]+):\s*(\S.*)$/iu.exec(question);
+  const fields = match ? [null, match[2], match[1], match[3]] : standard;
+  const language = fields && Object.keys(translationLanguages).find(code => translationLanguages[code].test(fields[2].trim()));
+  const text = fields?.[3].trim().replace(/^["«“](.+)["»”]$/u, '$1');
   if (!language || !text || [...text].length > limit) return {};
-  const recipient = match[1]?.trim().replace(/^["«“](.+)["»”]$/u, '$1') || '';
+  const recipient = fields[1]?.trim().replace(/^["«“](.+)["»”]$/u, '$1') || '';
   return { language, text, recipient };
+}
+
+export function readTranslationReply(question) {
+  const match = /^(?:reply|ответь)(?:\s+(.+?))?\s*:\s*(\S.*)$/iu.exec(question);
+  return match ? {
+    recipient: match[1]?.trim().replace(/^["«“](.+)["»”]$/u, '$1') || '',
+    text: match[2].trim(),
+  } : null;
 }
 
 export function gameWhisperLine(name, text) {
