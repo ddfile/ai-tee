@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
@@ -8,19 +8,30 @@ import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGa
   readTranslationPreference, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat } from './owner-session.mjs';
 
-let window, session;
+let window, session, lastDiagnostic;
 let closing = false;
 const here = name => fileURLToPath(new URL(name, import.meta.url));
 const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
 const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
 
 function show(state, message) {
-  if (!window.isDestroyed()) window.webContents.send('status', {state,message});
+  if (!window.isDestroyed()) window.webContents.send('status', {state,message, diagnostic: state === 'error' && Boolean(lastDiagnostic)});
 }
 
-async function stop(message = 'Disconnected', state = 'idle') {
+async function stop(message = 'Disconnected', state = 'idle', reason = 'connection_failed') {
   const active = session;
   if (!active || active.stopping) return active?.stopping;
+  if (state === 'error') {
+    lastDiagnostic = [
+      'AI Tee ' + app.getVersion(),
+      'UTC: ' + new Date().toISOString(),
+      'Phase: ' + (active.online ? 'online' : active.claimed ? 'connecting_to_game' : 'claiming_session'),
+      'Reason: ' + reason,
+      'Last successful renewal: ' + (active.lastRenewal || 'none'),
+      'Last renewal result: ' + (active.renewalResult || 'none'),
+      'Consecutive failed renewals: ' + (active.renewalFailures || 0),
+    ].join('\n');
+  }
   active.abort.abort();
   clearTimeout(active.timeout);
   clearInterval(active.check);
@@ -49,6 +60,7 @@ async function stop(message = 'Disconnected', state = 'idle') {
 
 async function connect(address, password, code, ownerNickname, guests) {
   if (session || closing) return;
+  lastDiagnostic = undefined;
   const match = /^(?:ddnet:\/\/)?([a-z0-9.-]+)(?::([0-9]{1,5}))?$/i.exec(address.trim());
   const port = Number(match?.[2] ?? 8303);
   if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
@@ -67,7 +79,7 @@ async function connect(address, password, code, ownerNickname, guests) {
   };
   session = active;
   show('connecting', 'Connecting…');
-  active.timeout = setTimeout(() => void stop('Connection timed out', 'error'), 20000);
+  active.timeout = setTimeout(() => void stop('Connection timed out', 'error', 'connect_timeout'), 20000);
   try {
     const {address: ip} = await lookup(match[1], {family:4});
     if (session !== active || active.stopping) return;
@@ -104,20 +116,25 @@ async function connect(address, password, code, ownerNickname, guests) {
       try {
         const response = await request({ action: 'renew' });
         if (session !== active || active.stopping || active.abort.signal.aborted) return;
+        active.renewalResult = 'HTTP ' + response.status;
         if (response.status === 409) {
-          void stop('AI Tee server session ended. Reconnect to continue.', 'error');
+          void stop('AI Tee server session ended. Reconnect to continue.', 'error', 'lease_lost');
           return;
         }
         if (response.status === 401 || response.status === 403) {
-          void stop('DDFile access expired. Reconnect with a new code.', 'error');
+          void stop('DDFile access expired. Reconnect with a new code.', 'error', 'renewal_access_denied');
           return;
         }
         if (!response.ok) throw Error('renew_unavailable');
+        active.lastRenewal = new Date().toISOString();
+        active.renewalFailures = 0;
         lastRenewed = performance.now();
-      } catch {
+      } catch (error) {
         if (session !== active || active.stopping || active.abort.signal.aborted) return;
+        if (error.message !== 'renew_unavailable') active.renewalResult = error.name === 'TimeoutError' ? 'timeout' : 'network_error';
+        active.renewalFailures = (active.renewalFailures || 0) + 1;
         if (performance.now() - lastRenewed >= 90000) {
-          void stop('AI Tee could not reach DDFile to renew the server session. Reconnect to continue.', 'error');
+          void stop('AI Tee could not reach DDFile to renew the server session. Reconnect to continue.', 'error', 'renewal_unavailable');
           return;
         }
         delay = 5000;
@@ -129,7 +146,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       try { active.nicks = await refreshRoster('roster'); }
       catch (error) {
         if (session === active && ['access_denied','lease_lost'].includes(error.message)) {
-          void stop('DDFile access expired or server session ended', 'error');
+          void stop('DDFile access expired or server session ended', 'error', error.message === 'lease_lost' ? 'roster_lease_lost' : 'roster_access_denied');
         }
       }
     }, 300000);
@@ -570,7 +587,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (session !== active || active.stopping) return;
       const message = /password/i.test(reason) ? 'The server rejected the password' :
         active.online ? 'The server disconnected AI Tee' : 'Connection refused or timed out';
-      void stop(message, 'error');
+      void stop(message, 'error', /password/i.test(reason) ? 'game_password_rejected' :
+        /timed out|timeout/i.test(reason) ? 'game_timeout' : 'game_disconnected');
     });
     await client.connect();
   } catch (error) {
@@ -622,6 +640,11 @@ app.whenReady().then(async () => {
     autoUpdater.quitAndInstall(true, true);
   });
   ipcMain.handle('disconnect', event => { if (trusted(event)) return stop(); });
+  ipcMain.handle('copy-diagnostic', event => {
+    if (!trusted(event) || !lastDiagnostic) return false;
+    clipboard.writeText(lastDiagnostic);
+    return true;
+  });
   window.on('close', event => {
     if (closing) return;
     event.preventDefault();

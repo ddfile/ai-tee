@@ -8,6 +8,14 @@ const guests = document.querySelector('#guests');
 const nickname = document.querySelector('#nickname');
 const code = document.querySelector('#code');
 const status = document.querySelector('#status');
+const diagnostic = document.querySelector('#copy-diagnostic');
+let diagnosticState = 0;
+const diagnosticLabels = {
+  en: ['Copy diagnostics', 'Diagnostics copied', 'Could not copy diagnostics'],
+  ru: ['Скопировать диагностику', 'Диагностика скопирована', 'Не удалось скопировать диагностику'],
+  de: ['Diagnose kopieren', 'Diagnose kopiert', 'Diagnose konnte nicht kopiert werden'],
+  zh: ['复制诊断信息', '诊断信息已复制', '无法复制诊断信息'],
+};
 const language = document.querySelector('#language');
 const updates = document.querySelector('#updates');
 const updateStatus = document.querySelector('#update-status');
@@ -27,6 +35,7 @@ function renderText() {
   nickname.placeholder = copy('nicknameHint');
   guests.placeholder = copy('guestNames');
   status.textContent = message.key ? copy(message.key) : translateStatus(message.text, locale);
+  diagnostic.textContent = diagnosticLabels[locale][diagnosticState];
   updates.textContent = available ? copy('download') + ' ' + available : copy('check');
   updateStatus.textContent = updateMessage ? copy(updateMessage) : version ? 'v' + version : '';
 }
@@ -58,7 +67,13 @@ updates.addEventListener('click', async () => {
 void window.tee.version().then(value => { version = value; renderText(); });
 renderText();
 function setStatus(next) { message = next; renderText(); }
-window.tee.onStatus(({state,message}) => {
+diagnostic.addEventListener('click', async () => {
+  diagnosticState = await window.tee.copyDiagnostic().catch(() => false) ? 1 : 2;
+  renderText();
+});
+window.tee.onStatus(({state,message,diagnostic: available}) => {
+  diagnostic.hidden = !available;
+  diagnosticState = 0;
   const active = state === 'connecting' || state === 'online';
   setStatus({text:message});
   status.dataset.state = state;
