@@ -84,12 +84,15 @@ export function createGameGreetings(now = Date.now) {
     join(event, memberNicks) {
       if (event.client_id !== -1 || event.team !== 0) return '';
       const name = /^(?:\*\*\* )?'([^\u0000-\u001f\u007f]+)' entered and joined the game$/u.exec(event.message)?.[1];
-      if (!name || name === 'AI Tee' || !memberNicks.has(name) || greeted.has(name)) return '';
+      if (!name || name.startsWith('/') || name === 'AI Tee' || !memberNicks.has(name) || greeted.has(name)) return '';
+      return now() - lastGreeting < 60000 ? '' : name;
+    },
+    greet(name) {
       const time = now();
-      if (time - lastGreeting < 60000) return '';
+      if (greeted.has(name) || time - lastGreeting < 60000) return '';
       greeted.add(name);
       lastGreeting = time;
-      return `Привет, ${name}! 👋`;
+      return `${name}: 👋`;
     },
     address(message, name) {
       if (!greeted.has(name)) return message;

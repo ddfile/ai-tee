@@ -27,6 +27,7 @@ async function stop(message = 'Disconnected', state = 'idle') {
   clearInterval(active.rosterTimer);
   clearInterval(active.leaseTimer);
   clearTimeout(active.replyTimer);
+  clearTimeout(active.greetingTimer);
   for (const timer of active.playerTimers.values()) clearTimeout(timer.handle);
   show('stopping', 'Disconnecting…');
   active.stopping = (async () => {
@@ -156,10 +157,20 @@ async function connect(address, password, code, ownerNickname, guests) {
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local) return;
       if (client_id < 0) {
-        if (!active.pending && Date.now() - (active.lastReply || 0) >= 4500) {
-          const greeting = greetings.join(event, active.memberNicks);
+        if (active.greetingTimer || active.pending || Date.now() - (active.lastReply || 0) < 4500) return;
+        const joining = greetings.join(event, active.memberNicks);
+        if (!joining) return;
+        active.greetingTimer = setTimeout(() => {
+          active.greetingTimer = undefined;
+          if (session !== active || active.stopping || !active.online || active.pending ||
+            Date.now() - (active.lastReply || 0) < 4500 ||
+            (active.ownerState && active.ownerState() !== 'present') || !active.memberNicks.has(joining)) return;
+          const snapshot = client.SnapshotUnpacker;
+          if (!snapshot.AllObjPlayerInfo.some(player => !player.local &&
+            snapshot.getObjClientInfo(player.client_id)?.name === joining)) return;
+          const greeting = greetings.greet(joining);
           if (greeting) client.game.Say(greeting);
-        }
+        }, 1000);
         return;
       }
       const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
