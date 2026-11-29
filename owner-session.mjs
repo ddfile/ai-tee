@@ -92,7 +92,7 @@ export function createGameGreetings(now = Date.now) {
       if (greeted.has(name) || time - lastGreeting < 60000) return '';
       greeted.add(name);
       lastGreeting = time;
-      return `${name}: 👋`;
+      return `${name}: o/`;
     },
     address(message, name) {
       if (!greeted.has(name)) return message;
