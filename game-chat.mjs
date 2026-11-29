@@ -41,15 +41,23 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
     /^(.+?)\s*的战队[?？!！]*$/u.exec(question)?.[1]?.trim();
   const clan = ownClan || Boolean(namedClan);
   const own = ownClan || /^(?:какой у меня скин|мой скин|какие у меня цвета(?: скина)?|какой у меня цвет(?: скина)?|(?:какие цвета|какой цвет) (?:у )?моего скина|what(?:'s| is) my skin(?: colou?r)?|my skin(?: colou?rs?)?|what are my skin colou?rs?|what colou?r is my skin|mein skin|meine skinfarben|welchen skin habe ich|welche farbe hat mein skin|我的皮肤(?:颜色)?|我的皮肤是什么颜色)[?？!！]*$/iu.test(question);
-  const named = namedClan || /^(?:какой скин у|(?:какие цвета|какой цвет|цвета?) (?:у скина|скина|у)|skin (?:colou?rs? )?of|what(?:'s| is) the skin(?: colou?r)? of|what are the skin colou?rs? of|skinfarben von|welchen skin hat)\s+(.+)$/iu.exec(question)?.[1]?.trim()
-    || /^(.+?)\s*的皮肤(?:颜色)?[?？!！]*$/u.exec(question)?.[1]?.trim();
+  const namedAppearance = /^(?:(?:а|так) )?(?:какой (?:сейчас )?скин(?: сейчас)? у|что за скин(?: сейчас)? у|(?:какие цвета|какой цвет|цвета?) (?:у скина|скина|у))\s+(.+)$/iu.exec(question)?.[1]
+    || /^(?:skin (?:colou?rs? )?of|what(?:'s| is) the (?:current )?skin(?: colou?r)? of|what are the skin colou?rs? of|skinfarben von|welchen skin hat)\s+(.+)$/iu.exec(question)?.[1]
+    || /^what skin is (.+?) (?:currently )?(?:using|wearing)[?!.]*$/iu.exec(question)?.[1]
+    || /^(.+?)\s*的皮肤(?:颜色)?[?？!！]*$/u.exec(question)?.[1];
+  const named = (namedClan || namedAppearance)?.trim();
   if (!own && !named) return null;
-  const explicit = named?.match(/^["«“](.+)["»”][?!]*$/u)?.[1];
+  const explicit = named?.match(/^["«“](.+)["»”]\s*[?？!！.]*$/u)?.[1];
   const matches = own && authorInfo?.id === authorId && authorInfo.name ? [authorInfo]
     : own ? players.filter(player => player.id === authorId)
     : players.filter(player => player.name === (explicit || named));
-  if (!own && !explicit && !matches.length && /\?$/.test(named)) {
-    matches.push(...players.filter(player => player.name === named.slice(0, -1).trim()));
+  if (!own && !explicit && !matches.length) {
+    // Prefer a literal match first: punctuation may be part of a DDNet nickname.
+    let candidate = named;
+    while (/[?？!！.]$/u.test(candidate) && !matches.length) {
+      candidate = candidate.slice(0, -1).trimEnd();
+      matches.push(...players.filter(player => player.name === candidate));
+    }
   }
   if (matches.length > 1) return local('Multiple visible players have that nickname.', 'Вижу несколько игроков с таким ником.', 'Mehrere sichtbare Spieler haben diesen Namen.', '有多位可见玩家使用此昵称。');
   const player = matches[0];
@@ -57,13 +65,12 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
     if (typeof player?.clan !== 'string') return local('I cannot see clan data for that player.', 'Не вижу данные клана этого игрока.', 'Der Clan dieses Spielers ist nicht sichtbar.', '看不到该玩家的战队信息。');
     return player.name + local(' · clan: ', ' · клан: ', ' · Clan: ', ' · 战队：') + (player.clan || local('none', 'не указан', 'keiner', '无'));
   }
-  if (!player || typeof player.skin !== 'string') return local('I cannot see skin data for that player.', 'Не вижу данные скина этого игрока.', 'Der Skin dieses Spielers ist nicht sichtbar.', '看不到该玩家的皮肤信息。');
+  if (typeof player?.skin !== 'string' || !player.skin.trim()) return local('I can’t see the current skin name on this server.', 'На этом сервере не вижу название текущего скина.', 'Ich sehe den aktuellen Skinnamen auf diesem Server nicht.', '当前服务器未显示这个皮肤名称。');
   const colors = player.use_custom_color && Number.isInteger(player.color_body) && Number.isInteger(player.color_feet)
     ? local('body ', 'тело ', 'Körper ', '身体 ') + (player.color_body >>> 0) + local(', feet ', ', ноги ', ', Füße ', '，脚 ') + (player.color_feet >>> 0)
     : player.use_custom_color ? local('colors unavailable', 'цвета недоступны', 'Farben nicht verfügbar', '颜色不可用')
       : local('default skin colors', 'цвета скина по умолчанию', 'Standardfarben des Skins', '皮肤默认颜色');
-  const skin = player.skin || local('skin name unavailable', 'название скина недоступно', 'Skinname nicht verfügbar', '皮肤名称不可用');
-  return `${own ? '' : player.name + ' · '}${skin} · ${colors}`;
+  return `${own ? '' : player.name + ' · '}${player.skin} · ${colors}`;
 }
 
 function splitAtWord(text, size) {
