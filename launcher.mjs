@@ -263,7 +263,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
       const conversationKey = whisper ? 'whisper:' + client_id : client_id;
       const saved = active.conversations.get(conversationKey);
-      const watchChoice = saved?.name === name && saved.dialogue?.kind === 'game-watch' &&
+      const watchChoice = saved?.name === name && ['game-watch','game-map-choice'].includes(saved.dialogue?.kind) &&
         Date.now() - saved.dialogue.at < 120000 && /^(?:AI Tee:\s*)?[123][.!?]?$/iu.test(message.trim());
       const continuesReply = saved?.name === name && saved.remaining && Date.now() - saved.at < 600000 &&
         /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim());
@@ -549,6 +549,17 @@ async function connect(address, password, code, ownerNickname, guests) {
       }
       const report = /^(?:report|репорт|(?:неверный|неправильный)\s+ответ)(?:[.!?]*|\s*[-–—,:]\s*\S.*)$/iu.test(question);
       active.lastReply = now;
+      const saveFailure = (phase, response, code) => {
+        recordAnswerFailure(active, started, phase, response, code);
+        if (report || translation) return;
+        const previous = active.conversations.get(conversationKey);
+        active.conversations.set(conversationKey, {
+          ...(previous?.name === name ? previous : { history: [], dialogue: null }),
+          name, at: Date.now(),
+          answerFailure: { id: randomUUID(), at: Date.now(), code, ms: Math.round(performance.now() - started),
+            http: response?.status, ray: response?.headers.get('cf-ray') },
+        });
+      };
       active.pending = true;
       const started = performance.now();
       let phase = 'request', response;
@@ -559,7 +570,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
             ...(translation ? { action: 'translate', language: translation.language, recipient: translation.recipient, whisper, relay: thread?.token }
-              : report ? { feedbackReceipt: context.feedbackReceipt } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1 }) }),
+              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1 }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
@@ -574,7 +585,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         if (!response.ok) {
           if (response.status >= 500 || response.status === 409) {
             const code = typeof data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(data.error) ? data.error : 'http_error';
-            recordAnswerFailure(active, started, 'http_response', response, code);
+            saveFailure('http_response', response, code);
           }
           if (translation) {
             if (response.status === 429) translationNotice('Translation limit reached.', 'Лимит переводов исчерпан.');
@@ -660,7 +671,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           const reason = error?.name === 'TimeoutError' ? 'timeout'
             : phase === 'response_json' ? 'invalid_response'
               : phase === 'answer_delivery' ? 'delivery_error' : 'network_error';
-          recordAnswerFailure(active, started, phase, response, reason);
+          saveFailure(phase, response, reason);
           active.lastReply = Date.now();
           say(formatReply(/\p{Script=Cyrillic}/u.test(question)
             ? 'DDFile временно недоступен. Попробуй ещё раз.' : 'DDFile is temporarily unavailable. Please try again.')[0]);
