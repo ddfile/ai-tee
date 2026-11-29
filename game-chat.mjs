@@ -2,6 +2,8 @@ const limit = 124;
 
 export function readStopwatch(question) {
   const q = question.trim().replace(/[?？.!！]+$/u, '').trim();
+  if (/^(?:сколько (?:времени )?прошло|сколько натикало)$/iu.test(q)) return { action: 'status', ru: true };
+  if (/^(?:how much time has passed|what(?:'s| is) the elapsed time)$/iu.test(q)) return { action: 'status', ru: false };
   const en = /^\/?stopwatch(?: (start|stop|status))?$/iu.exec(q) ||
     /^(start|stop) (?:the )?stopwatch$/iu.exec(q);
   if (en) return { action: en[1]?.toLowerCase() || 'start', ru: false };

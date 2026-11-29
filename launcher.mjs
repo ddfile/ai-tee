@@ -26,7 +26,7 @@ async function stop(message = 'Disconnected', state = 'idle') {
   clearInterval(active.check);
   clearInterval(active.ownerCheck);
   clearInterval(active.rosterTimer);
-  clearInterval(active.leaseTimer);
+  clearTimeout(active.leaseTimer);
   clearTimeout(active.replyTimer);
   clearTimeout(active.greetingTimer);
   for (const timer of active.playerTimers.values()) clearTimeout(timer.handle);
@@ -97,13 +97,34 @@ async function connect(address, password, code, ownerNickname, guests) {
       return;
     }
     active.claimed = true;
-    active.leaseTimer = setInterval(async () => {
+    let lastRenewed = performance.now();
+    const renewLease = async () => {
+      if (session !== active || active.stopping || active.abort.signal.aborted) return;
+      let delay = 30000;
       try {
-        if (!(await request({action:'renew'})).ok) throw new Error('lease_lost');
+        const response = await request({ action: 'renew' });
+        if (session !== active || active.stopping || active.abort.signal.aborted) return;
+        if (response.status === 409) {
+          void stop('AI Tee server session ended. Reconnect to continue.', 'error');
+          return;
+        }
+        if (response.status === 401 || response.status === 403) {
+          void stop('DDFile access expired. Reconnect with a new code.', 'error');
+          return;
+        }
+        if (!response.ok) throw Error('renew_unavailable');
+        lastRenewed = performance.now();
       } catch {
-        if (session === active && !active.stopping) void stop('AI Tee could not renew this server session', 'error');
+        if (session !== active || active.stopping || active.abort.signal.aborted) return;
+        if (performance.now() - lastRenewed >= 90000) {
+          void stop('AI Tee could not reach DDFile to renew the server session. Reconnect to continue.', 'error');
+          return;
+        }
+        delay = 5000;
       }
-    }, 30000);
+      active.leaseTimer = setTimeout(renewLease, delay);
+    };
+    active.leaseTimer = setTimeout(renewLease, 30000);
     active.rosterTimer = setInterval(async () => {
       try { active.nicks = await refreshRoster('roster'); }
       catch (error) {
