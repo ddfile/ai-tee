@@ -27,3 +27,8 @@ header { display: flex; align-items: flex-start; justify-content: space-between;
 footer { display: flex; align-items: center; gap: 10px; }
 #updates { flex: none; padding: 6px 10px; font-size: 12px; }
 #update-status { color: #b4b6be; font-size: 12px; }
+
+.follow-fields { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px }
+.follow-fields label { display:flex; gap:7px; align-items:center; margin:0 }
+.follow-fields input { width:auto; margin:0 }
+.follow-fields button { flex:none; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px }

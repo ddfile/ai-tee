@@ -1,6 +1,7 @@
+import { followGameLog } from './follow-game.mjs';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
@@ -10,14 +11,14 @@ import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGa
   readTranslationPreference, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 
-let window, session, lastDiagnostic;
+let window, session, lastDiagnostic, following, selectedLog;
 let closing = false;
 const here = name => fileURLToPath(new URL(name, import.meta.url));
 const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
 const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
 
 function show(state, message) {
-  if (!window.isDestroyed()) window.webContents.send('status', {state,message, diagnostic: state !== 'stopping' && Boolean(lastDiagnostic)});
+  if (!window.isDestroyed()) window.webContents.send('status', {state,message, following: Boolean(following), diagnostic: state !== 'stopping' && Boolean(lastDiagnostic)});
 }
 
 function recordAnswerFailure(active, started, phase, response, code) {
@@ -33,6 +34,45 @@ function recordAnswerFailure(active, started, phase, response, code) {
   ].join('\n');
   active.ddfileUnavailable = true;
   show('online', 'Connected · DDFile is temporarily unavailable');
+}
+
+function endFollowing() {
+  following?.unwatch?.();
+  following = undefined;
+}
+
+async function enableFollowing(address, password, code, nickname, guests) {
+  const mode = { address: '', code, nickname, guests, started: Date.now() };
+  following = mode;
+  try {
+    mode.unwatch = await followGameLog(selectedLog, next => {
+      if (closing || following !== mode || (session && mode.address === next)) return;
+      mode.next = next;
+      if (mode.switching) return;
+      mode.switching = true;
+      void (async () => {
+        try {
+          await stop();
+          if (following !== mode || closing) return;
+          if (Date.now() - mode.started >= 3600000) {
+            endFollowing();
+            show('error', 'Access code expired. Get a new code to follow.');
+            return;
+          }
+          mode.address = mode.next;
+          const secret = mode.address === address ? password : '';
+          password = '';
+          await connect(mode.address, secret, mode.code, mode.nickname, mode.guests);
+        } finally { mode.switching = false; }
+      })();
+    });
+    if (following !== mode) mode.unwatch();
+    return following === mode;
+  } catch {
+    endFollowing();
+    show('error', 'Could not read the DDNet log.');
+    return false;
+  }
 }
 
 async function stop(message = 'Disconnected', state = 'idle', reason = 'connection_failed') {
@@ -71,7 +111,8 @@ async function stop(message = 'Disconnected', state = 'idle', reason = 'connecti
     }
     if (active.claimed) await active.leaseRequest({action:'release'}, AbortSignal.timeout(2500)).catch(() => {});
     session = undefined;
-    show(state, message);
+    if (following && !closing && state === 'idle') show('waiting', 'Waiting for your next DDNet connection…');
+    else show(state, message);
   })();
   return active.stopping;
 }
@@ -710,18 +751,37 @@ async function connect(address, password, code, ownerNickname, guests) {
 const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
 app.whenReady().then(async () => {
   window = new BrowserWindow({
-    width:460,height:675,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
+    width:460,height:730,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
     webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
   });
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
-  ipcMain.handle('connect', (event, {address,password,code,nickname,guests} = {}) => {
+  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
         typeof password === 'string' && password.length <= 128 &&
         typeof code === 'string' && /^[\w.-]{1,700}$/.test(code) &&
         typeof nickname === 'string' && nickname.length <= 32 &&
-        Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32))
+        Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32)) {
+      if (session || following || closing) return;
+      if (follow === true && (!selectedLog || !nickname)) {
+        show('error', 'Select the DDNet log and enter your in-game name.');
+        return;
+      }
+      if (follow === true) {
+        if (await enableFollowing(address.trim(),password,code,nickname,guests)) show('waiting', 'Waiting for your next DDNet connection…');
+        return;
+      }
       void connect(address,password,code,nickname,guests);
+    }
+  });
+  ipcMain.handle('choose-ddnet-log', async event => {
+    if (!trusted(event) || session || following) return null;
+    const result = await dialog.showOpenDialog(window, {
+      properties: ['openFile'], filters: [{ name: 'DDNet log', extensions: ['log', 'txt'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    selectedLog = result.filePaths[0];
+    return selectedLog;
   });
   ipcMain.handle('code', event => {
     if (trusted(event)) return shell.openExternal('https://ddfile.tw/ai-tee');
@@ -744,10 +804,11 @@ app.whenReady().then(async () => {
     await autoUpdater.downloadUpdate();
     if (closing) return;
     closing = true;
+    endFollowing();
     await stop();
     autoUpdater.quitAndInstall(true, true);
   });
-  ipcMain.handle('disconnect', event => { if (trusted(event)) return stop(); });
+  ipcMain.handle('disconnect', event => { if (trusted(event)) { endFollowing(); if (session) return stop(); show('idle', 'Disconnected'); } });
   ipcMain.handle('copy-diagnostic', event => {
     if (!trusted(event) || !lastDiagnostic) return false;
     clipboard.writeText(lastDiagnostic);

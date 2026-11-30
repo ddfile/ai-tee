@@ -8,6 +8,21 @@ const guests = document.querySelector('#guests');
 const nickname = document.querySelector('#nickname');
 const code = document.querySelector('#code');
 const status = document.querySelector('#status');
+const follow = document.querySelector('#follow');
+const chooseLog = document.querySelector('#choose-log');
+const followText = document.querySelector('#follow-text');
+let logPath = '';
+const followLabels = {
+  en: ['Follow me', 'Choose DDNet log'],
+  ru: ['Следовать за мной', 'Выбрать журнал DDNet'],
+  de: ['Mir folgen', 'DDNet-Log auswählen'],
+  zh: ['跟随我', '选择 DDNet 日志'],
+};
+follow.addEventListener('change', () => { address.required = !follow.checked; });
+chooseLog.addEventListener('click', async () => {
+  const path = await window.tee.chooseDdnetLog();
+  if (path) { logPath = path; follow.checked = true; address.required = false; renderText(); }
+});
 const diagnostic = document.querySelector('#copy-diagnostic');
 let diagnosticState = 0;
 const diagnosticLabels = {
@@ -31,6 +46,9 @@ const copy = key => labels[locale][key];
 function renderText() {
   document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale;
   language.value = locale;
+  followText.textContent = followLabels[locale][0];
+  chooseLog.textContent = logPath ? logPath.split(/[\\/]/).at(-1) : followLabels[locale][1];
+  chooseLog.title = logPath;
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = copy(node.dataset.copy);
   nickname.placeholder = copy('nicknameHint');
   guests.placeholder = copy('guestNames');
@@ -71,14 +89,15 @@ diagnostic.addEventListener('click', async () => {
   diagnosticState = await window.tee.copyDiagnostic().catch(() => false) ? 1 : 2;
   renderText();
 });
-window.tee.onStatus(({state,message,diagnostic: available}) => {
+window.tee.onStatus(({state,message,diagnostic: available,following}) => {
   diagnostic.hidden = !available;
   diagnosticState = 0;
-  const active = state === 'connecting' || state === 'online';
+  const active = state === 'connecting' || state === 'online' || state === 'waiting';
   setStatus({text:message});
   status.dataset.state = state;
   address.disabled = password.disabled = code.disabled = nickname.disabled = guests.disabled = connect.disabled = active || state === 'stopping';
-  disconnect.disabled = !active;
+  follow.disabled = chooseLog.disabled = active || following || state === 'stopping';
+  disconnect.disabled = !active && !following;
 });
 document.querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
@@ -92,7 +111,7 @@ document.querySelector('form').addEventListener('submit', event => {
     return;
   }
   code.value = '';
-  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames);
+  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked);
 });
 disconnect.addEventListener('click', () => void window.tee.disconnect());
 

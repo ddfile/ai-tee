@@ -1,6 +1,7 @@
 const {contextBridge,ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('tee',{
-  connect:(address,password,code,nickname,guests)=>ipcRenderer.invoke('connect',{address,password,code,nickname,guests}),
+  connect:(address,password,code,nickname,guests,follow)=>ipcRenderer.invoke('connect',{address,password,code,nickname,guests,follow}),
+  chooseDdnetLog:()=>ipcRenderer.invoke('choose-ddnet-log'),
   version:()=>ipcRenderer.invoke('version'),
   checkUpdate:()=>ipcRenderer.invoke('check-update'),
   downloadUpdate:()=>ipcRenderer.invoke('download-update'),

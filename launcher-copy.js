@@ -9,6 +9,10 @@ export const labels = Object.fromEntries(Object.entries(strings).map(([lang, val
 
 const statuses = {
  'Disconnected': ['Getrennt','Отключено','已断开'],
+ 'Waiting for your next DDNet connection…': ['Warte auf deine nächste DDNet-Verbindung…','Жду подключения DDNet…','等待 DDNet 连接…'],
+ 'Could not read the DDNet log.': ['DDNet-Log konnte nicht gelesen werden.','Не удалось прочитать журнал DDNet.','无法读取 DDNet 日志。'],
+ 'Select the DDNet log and enter your in-game name.': ['Wähle das DDNet-Log und gib deinen Spielnamen ein.','Выбери журнал DDNet и введи игровой ник.','请选择 DDNet 日志并输入游戏昵称。'],
+ 'Access code expired. Get a new code to follow.': ['Zugangscode abgelaufen. Erstelle einen neuen.','Код истёк. Получи новый код для автоследования.','访问码已过期，请生成新的访问码。'],
  'Disconnecting…': ['Verbindung wird getrennt…','Отключаемся…','正在断开…'],
  'Connecting…': ['Verbindung wird hergestellt…','Подключаемся…','正在连接…'],
  'Connection timed out': ['Verbindungszeit abgelaufen','Истекло время подключения','连接超时'],
