@@ -37,13 +37,30 @@ export function createGameStopwatches(now = () => performance.now()) {
 }
 
 const translationLanguages = {
-  ru: /^(?:ru|russian|русский)$/iu,
-  en: /^(?:en|english|английский)$/iu,
-  de: /^(?:de|german|deutsch|немецкий)$/iu,
-  zh: /^(?:zh|cn|chinese|简体中文|(?:упрощ[её]нный )?китайский)$/iu,
+  ru: /^(?:ru|russian|russisch|俄语|русский)$/iu,
+  en: /^(?:en|english|englisch|英语|английский)$/iu,
+  de: /^(?:de|german|deutsch|deutsche|德语|немецкий)$/iu,
+  zh: /^(?:zh|cn|chinese|chinesisch|中文|简体中文|(?:упрощ[её]нный )?китайский)$/iu,
 };
 
 const translationCode = value => Object.keys(translationLanguages).find(code => translationLanguages[code].test(value.trim()));
+
+export function readLastChatTranslation(question) {
+  const q = question.trim().replace(/[?？。]+$/u, '');
+  const forms = [
+    ['ru', /^переведи\s+последнее\s+сообщение\s+от\s+(.+?)(?:\s+на\s+(.+))?$/iu],
+    ['en', /^translate\s+(?:the\s+)?last\s+message\s+(?:from|by)\s+(.+?)(?:\s+(?:to|into)\s+(.+))?$/iu],
+    ['de', /^übersetze\s+die\s+letzte\s+nachricht\s+von\s+(.+?)(?:\s+(?:auf|ins)\s+(.+))?$/iu],
+    ['zh', /^翻译\s*(.+?)\s*的最后一条消息(?:\s*(?:成|为)\s*(.+))?$/u],
+  ];
+  for (const [locale, pattern] of forms) {
+    const match = pattern.exec(q);
+    if (!match) continue;
+    const name = match[1].trim().replace(/^["«“](.+)["»”]$/u, '$1');
+    return { name, locale, language: match[2] ? translationCode(match[2]) : locale };
+  }
+  return null;
+}
 
 export function readTranslationPreference(question) {
   const match = /^(?:язык переводов|translation language)\s+(\S.*)$/iu.exec(question);

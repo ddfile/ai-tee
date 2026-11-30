@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
-  readTranslationPreference, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
+  readTranslationPreference, readLastChatTranslation, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 
 let window, session, lastDiagnostic, following, selectedLog;
@@ -226,7 +226,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       identity, password, ddnet_version: { version: 19000, release_version: '19.0.0' },
     });
     const dnd = createGameDnd();
-    client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); });
+    const recentPublic = new Map();
+    client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); recentPublic.clear(); });
     client.on('snapshot', () => {
       if (!dnd.size) return;
       const snapshot = client.SnapshotUnpacker;
@@ -309,6 +310,11 @@ async function connect(address, password, code, ownerNickname, guests) {
       }
       const name = author?.ClientInfo?.name?.replace(/[\u0000-\u001f\u007f]/g,'').trim();
       if (!name) return;
+      if (!queued && team === 0 && typeof event.message === 'string' && event.message.trim() && !/^AI Tee:\s*/iu.test(event.message) &&
+          [...event.message].length <= 124 && !/[\p{Cc}\p{Cf}]/u.test(event.message)) {
+        if (!recentPublic.has(client_id) && recentPublic.size >= 128) recentPublic.delete(recentPublic.keys().next().value);
+        recentPublic.set(client_id, { name, text: event.message, at: Date.now() });
+      }
       const message = greetings.address(event.message, name);
       if (!message) return;
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
@@ -491,9 +497,24 @@ async function connect(address, password, code, ownerNickname, guests) {
         else translationNotice('No recent translation to reply to in this chat.', 'В этом чате нет недавнего перевода для ответа.');
         return;
       }
+      const lastChat = authorized ? readLastChatTranslation(question) : null;
+      const publicMessage = lastChat && recentPublic.get(findRecipient(lastChat.name));
+      if (lastChat && (!lastChat.language || publicMessage?.name !== lastChat.name ||
+          Date.now() - publicMessage.at >= 120000)) {
+        const hints = {
+          en: ['I haven’t seen a recent public message from that nickname.', 'Choose EN, RU, DE or CN.'],
+          ru: ['Не видел недавнего сообщения от этого ника в общем чате.', 'Выбери EN, RU, DE или CN.'],
+          de: ['Keine aktuelle öffentliche Nachricht von diesem Namen gesehen.', 'Wähle EN, RU, DE oder CN.'],
+          zh: ['没有看到该昵称最近的公开消息。', '请选择 EN、RU、DE 或 CN。'],
+        };
+        active.lastReply = Date.now();
+        say(formatReply(hints[lastChat.locale][lastChat.language ? 0 : 1])[0]);
+        return;
+      }
       const thread = availableThreads[0];
       const translation = replyTranslation ? { ...replyTranslation, recipient: thread.from, language: thread.language }
-        : readGameTranslation(question, translationPreferences.get(name) || '');
+        : lastChat ? { language: lastChat.language, text: publicMessage.text, recipient: '' }
+          : readGameTranslation(question, translationPreferences.get(name) || '');
       const recipientId = translation?.recipient ? findRecipient(translation.recipient) : undefined;
       if (translation && (!translation.language || translation.recipient && (recipientId === undefined || recipientId === client_id ||
         translation.recipient.startsWith('/')))) {
