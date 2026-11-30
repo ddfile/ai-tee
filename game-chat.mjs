@@ -48,15 +48,15 @@ const translationCode = value => Object.keys(translationLanguages).find(code => 
 export function readLastChatTranslation(question) {
   const q = question.trim();
   const forms = [
-    ['ru', /^переведи\s+последнее\s+сообщение\s+от\s+(.+?)(?:\s+на\s+(.+))?$/iu],
-    ['en', /^translate\s+(?:the\s+)?last\s+message\s+(?:from|by)\s+(.+?)(?:\s+(?:to|into)\s+(.+))?$/iu],
+    ['ru', /^(?:(?:можешь|пожалуйста)[, ]+)?перев(?:еди|ести)\s+последнее\s+сообщение\s+от\s+(.+?)(?:\s+на\s+(.+))?$/iu],
+    ['en', /^(?:(?:can|could|would) you\s+|please\s+)?translate\s+(?:the\s+)?(?:last|latest)\s+message\s+(?:from|by)\s+(.+?)(?:\s+(?:to|into)\s+(.+))?$/iu],
     ['de', /^übersetze\s+die\s+letzte\s+nachricht\s+von\s+(.+?)(?:\s+(?:auf|ins)\s+(.+))?$/iu],
     ['zh', /^翻译\s*(.+?)\s*的最后一条消息(?:\s*(?:成|为)\s*(.+))?$/u],
   ];
   const groups = [
-    ['ru', /^(?:(?:можешь|пожалуйста)[, ]+)?перев(?:оди|еди)\s*,?\s*(?:что\s+написал[аи]?|сообщения\s+от)\s+(.+?)(?:\s+на\s+(.+))?$/iu],
-    ['ru', /^(?:(?:можешь|пожалуйста)[, ]+)?перев(?:оди|еди|ести)\s*,?\s*что\s+(.+?)\s+(?:написал[аи]?|сказал[аи]?)(?:\s+на\s+(.+?))?[?!.,]*$/iu],
-    ['en', /^translate what (.+?) wrote(?:\s+(?:to|into)\s+(.+))?$/iu],
+    ['ru', /^(?:(?:можешь|пожалуйста)[, ]+)?перев(?:оди|еди|ести)\s*,?\s*(?:(?:то,?\s+)?что\s+(?:написал[аи]?|сказал[аи]?)|сообщения\s+от)\s+(.+?)(?:\s+на\s+(.+))?$/iu],
+    ['ru', /^(?:(?:можешь|пожалуйста)[, ]+)?перев(?:оди|еди|ести)\s*,?\s*(?:то,?\s+)?что\s+(.+?)\s+(?:написал[аи]?|сказал[аи]?)(?:\s+на\s+(.+?))?[?!.,]*$/iu],
+    ['en', /^(?:(?:can|could|would) you\s+|please\s+)?translate what (.+?) (?:just )?(?:wrote|said|typed)(?:\s+(?:to|into)\s+(.+?))?[?!.]*$/iu],
     ['de', /^übersetze,? was (.+?) geschrieben hat(?:\s+auf\s+(.+))?$/iu],
     ['zh', /^翻译\s*(.+?)\s*写的话(?:\s*(?:成|为)\s*(.+))?$/u],
   ];
@@ -104,16 +104,18 @@ const literalTranslationRequests = [
   ['zh', /^(?:请|帮我)?翻译(?:一下)?\s*/u],
 ];
 
-const translationTextLabel = /^(?:(?:this\s+)?(?:text|word|phrase)|(?:этот\s+)?(?:текст|фразу|слово)|(?:diesen\s+)?(?:text|ausdruck)|(?:dieses\s+)?wort|(?:这段|这个)?(?:文本|句子|词语?))(?=\s*[:："“«‘「『]|$)\s*/iu;
+const translationTextLabel = /^(?:(?:this\s+)?(?:text|word|phrase)|(?:этот\s+)?(?:текст|фразу|слово)|(?:diesen\s+)?(?:text|ausdruck)|(?:dieses\s+)?wort|(?:这段|这个)?(?:文本|句子|词语?))(?=\s*[:："“«'‘「『]|\s+(?:to|into|на|auf|ins|for|для|für)\s|\s*[成为]|$)\s*/iu;
 const translationQuotes = /^(?:"(.+)"|“(.+)”|«(.+)»|'(.+)'|‘(.+)’|「(.+)」|『(.+)』)$/u;
 
 export function readGameTranslation(question, preferredLanguage = '') {
+  question = question.trim();
   const request = literalTranslationRequests.find(([, pattern]) => pattern.test(question));
   if (!request) return null;
   const [locale, prefix] = request;
-  const body = question.replace(prefix, '').replace(translationTextLabel, '');
   const to = /^(?:to|into|на|auf|ins)\s+|^[成为]\s*/iu;
   const forPlayer = /^(?:for|для|für)\s+/iu;
+  const body = question.replace(prefix, '').replace(translationTextLabel, '')
+    .replace(/^(?:this|it|это|das|es)\s+(?=(?:to|into|на|auf|ins|for|для|für)\s)/iu, '');
   const separator = body.search(/[:：]/u);
   const header = separator >= 0 ? body.slice(0, separator).trim() : '';
   let payload = body;
@@ -127,10 +129,15 @@ export function readGameTranslation(question, preferredLanguage = '') {
     if (destination) language = translationCode(destination);
     payload = body.slice(separator + 1);
   } else if (to.test(body) || forPlayer.test(body)) {
-    const explicit = /^(?:to|into|на|auf|ins)\s+(.+?)\s+(["“«‘'「『].+)$/iu.exec(body);
-    if (!explicit) return {};
-    language = translationCode(explicit[1]);
-    payload = explicit[2];
+    if (forPlayer.test(body)) return {};
+    const destination = body.replace(to, '');
+    const boundaries = [...destination.matchAll(/\s+/gu)];
+    const match = boundaries.find(space => translationCode(destination.slice(0, space.index)));
+    if (!match) return {};
+    language = translationCode(destination.slice(0, match.index));
+    payload = destination.slice(match.index).trim()
+      .replace(/^(?:the\s+(?:text|words?|phrase)|(?:этот\s+)?текст|слова?|diesen text)\s+/iu, '');
+    if (forPlayer.test(payload)) return {};
   }
   payload = payload.replace(/^[:：]\s*/u, '').trim();
   if (/^what does\s+/iu.test(question)) payload = payload.replace(/\s+mean\s*[?？]?$/iu, '');
@@ -180,14 +187,14 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
     .replace(/[, ]+(?:пожалуйста|please|bitte)([?!.]*)$/iu, '$1');
   const ru = /\p{Script=Cyrillic}/u.test(question);
   const zh = /\p{Script=Han}/u.test(question);
-  const de = /^(?:mein|welch|was|wer|skinfarben|clan von)/iu.test(question);
+  const de = /^(?:mein\p{L}*|welch\p{L}*|was|wer|wie|in welchem|skinfarben|clan von|spieler)\b/iu.test(question);
   const local = (en, russian, german, chinese) => zh ? chinese : ru ? russian : de ? german : en;
   const readOnly = !/^(?:поменяй|измени|установи|set|change|switch|ändere|wechsel|更换|修改)(?:\s|(?=皮肤|颜色|战队))/iu.test(question);
   if (!readOnly) return null;
   const deMap = /^(?:auf welcher (?:map|karte) (?:sind wir|bin ich)|welche (?:map|karte) spielen wir(?: gerade)?|aktuelle (?:map|karte))[?!]*$/iu.test(question);
   const zhMap = /^(?:我们现在在哪张地图|我们在哪张地图|现在(?:是)?哪张地图|当前地图)[?？!！]*$/u.test(question);
   const ruMap = /^(?:на какой карте (?:мы|я)(?: (?:сейчас|щас))?(?: (?:нахожусь|находимся|играю|играем))?|какая (?:сейчас|щас) карта|текущая карта)[?!]*$/iu.test(question);
-  const enMap = /^(?:what(?:'s| is) the (?:current )?map|what map (?:are we on|am i on|are we playing)|current map)[?!]*$/iu.test(question);
+  const enMap = /^(?:what(?:'s| is) the (?:current )?map(?: called)?|what(?:'s| is) this map called|(?:what|which) map (?:are we on|am i on|are we playing|is this)|current map)[?!]*$/iu.test(question);
   if (deMap || zhMap || ruMap || enMap) {
     const [label, missing] = deMap ? ['Aktuelle Map', 'Der Server hat noch keinen Mapnamen gemeldet.'] :
       zhMap ? ['当前地图', '服务器尚未报告地图名称。'] :
@@ -195,22 +202,28 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
       ['Current map', 'The server has not reported its map yet.'];
     return mapName ? label + ': ' + mapName : missing;
   }
-  if (/^(?:кто (?:сейчас )?на сервере|игроки на сервере|who(?:'s| is) (?:on|in) (?:this|the) server|(?:online )?players|wer ist (?:gerade )?auf dem server|服务器上有谁)[?？!！]*$/iu.test(question)) {
+  if (/^(?:кто (?:сейчас )?на (?:этом )?сервере(?: играет)?|кто (?:тут|здесь) играет|игроки на сервере|who(?:'s| is) (?:playing )?(?:on|in) (?:(?:this|the) )?server(?: right now| now)?|(?:who(?:'s| is)|(?:which|what) players are) online (?:here|on this server)|(?:online )?players|wer ist (?:gerade )?auf dem server|服务器上有谁)[?？!！]*$/iu.test(question)) {
     const names = players.map(player => player.name).filter(name => typeof name === 'string' && name.trim());
     const shown = names.slice(0, 8).join(', ');
     return shown ? local('Visible players ', 'Вижу ', 'Sichtbare Spieler ', '可见玩家 ') + names.length + ': ' + shown +
       (names.length > 8 ? ' +' + (names.length - 8) : '') : local('No players visible.', 'Не вижу игроков.', 'Keine Spieler sichtbar.', '当前没有可见玩家。');
   }
-  const ownClan = /^(?:какой (?:у меня клан|мой клан)|в каком клане я(?: сейчас)?|мой клан|what(?:'s| is) my clan|what clan am i in|my clan|mein clan|was ist mein clan|in welchem clan bin ich|我的战队|我在哪个战队)[?？!！]*$/iu.test(question);
+  const ownClan = /^(?:какой (?:у меня клан|мой клан)|как называется мой клан|в каком клане я(?: сейчас)?|мой клан|what(?:'s| is) my clan(?: called)?|what clan am i in|my clan|mein clan|was ist mein clan|wie heißt mein clan|in welchem clan bin ich|我的战队|我在哪个战队)[?？!！]*$/iu.test(question);
   const namedClan = /^(?:какой клан у|клан игрока|clan of|what(?:'s| is) the clan of|clan von|welchen clan hat)\s+(.+)$/iu.exec(question)?.[1]?.trim() ||
+    /^what(?:'s| is) (.+?)[’']s clan(?: called)?[?!.]*$/iu.exec(question)?.[1] ||
+    /^what clan (?:is (.+?) in|does (.+?) belong to)[?!.]*$/iu.exec(question)?.slice(1).find(Boolean) ||
     /^(.+?)\s*的战队[?？!！]*$/u.exec(question)?.[1]?.trim();
   const clan = ownClan || Boolean(namedClan);
   const own = ownClan || /^(?:какой у меня скин|мой скин|какие у меня цвета(?: скина)?|какой у меня цвет(?: скина)?|(?:какие цвета|какой цвет) (?:у )?моего скина|what(?:'s| is) my skin(?: colou?r)?|my skin(?: colou?rs?)?|what are my skin colou?rs?|what colou?r is my skin|mein skin|meine skinfarben|welchen skin habe ich|welche farbe hat mein skin|我的皮肤(?:颜色)?|我的皮肤是什么颜色)[?？!！]*$/iu.test(question);
-  const namedAppearance = /^(?:(?:а|так) )?(?:какой (?:сейчас )?скин(?: сейчас)? у|что за скин(?: сейчас)? у|(?:какие цвета|какой цвет|цвета?) (?:у скина|скина(?: у)?|у))\s+(.+)$/iu.exec(question)?.[1]
+  const namedAppearance = /^(?:(?:а|так) )?(?:какой (?:сейчас )?скин(?: сейчас)? у|что за скин(?: сейчас)? у|(?:какие цвета|какой цвет|цвета?) (?:у скина|скина(?: у)?))\s+(.+)$/iu.exec(question)?.[1]
     || /^(?:skin (?:colou?rs? )?of|what(?:'s| is) the (?:current )?skin(?: colou?r)? of|what are the skin colou?rs? of|skinfarben von|welchen skin hat)\s+(.+)$/iu.exec(question)?.[1]
     || /^what skin is (.+?) (?:currently )?(?:using|wearing)[?!.]*$/iu.exec(question)?.[1]
+    || /^what(?:'s| is) the colou?r of (.+?)[’']s skin[?!.]*$/iu.exec(question)?.[1]
+    || /^what(?:'s| is) (.+?)[’']s (?:skin(?: colou?r)?|current skin)[?!.]*$/iu.exec(question)?.[1]
+    || /^what colou?r is (.+?)[’']s skin[?!.]*$/iu.exec(question)?.[1]
     || /^(.+?)\s*的皮肤(?:颜色)?[?？!！]*$/u.exec(question)?.[1];
-  const named = (namedClan || namedAppearance)?.trim();
+  const bareColor = /^(?:(?:а|так) )?(?:какие цвета|какой цвет|цвета?) у\s+(.+)$/iu.exec(question)?.[1];
+  const named = (namedClan || namedAppearance || bareColor)?.trim();
   if (!own && !named) return null;
   const explicit = named?.match(/^["«“](.+)["»”]\s*[?？!！.]*$/u)?.[1];
   const matches = own && authorInfo?.id === authorId && authorInfo.name ? [authorInfo]
@@ -224,6 +237,7 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
       matches.push(...players.filter(player => player.name === candidate));
     }
   }
+  if (!own && !namedAppearance && !namedClan && !matches.length) return null;
   if (matches.length > 1) return local('Multiple visible players have that nickname.', 'Вижу несколько игроков с таким ником.', 'Mehrere sichtbare Spieler haben diesen Namen.', '有多位可见玩家使用此昵称。');
   const player = matches[0];
   if (clan) {
@@ -267,14 +281,16 @@ export function gameChatLines(nickname, reply, budget = limit, page = {}) {
 }
 
 export function readGameTimer(question) {
-  const text = question.trim().replace(/[.!?。！？]+$/u, '').trim();
+  const text = question.trim().replace(/^(?:please|пожалуйста)[, ]+/iu, '').replace(/[.!?。！？]+$/u, '').trim();
   if (/^(?:отмени(?:ть)?|сбрось)\s+таймер$/iu.test(text)) return { language: 'ru', action: 'cancel' };
   if (/^сколько\s+(?:времени\s+)?осталось(?:\s+на\s+таймере)?$/iu.test(text)) return { language: 'ru', action: 'status' };
   if (/^(?:cancel|stop)\s+(?:(?:my|the)\s+)?timer$/i.test(text)) return { language: 'en', action: 'cancel' };
   if (/^(?:timer status|time left|how much time (?:is )?left)$/i.test(text)) return { language: 'en', action: 'status' };
-  const ru = /^(?:поставь\s+)?таймер\s+(?:на\s+)?(?:(\d+)\s*)?(минуту|минуты|минут|мин|секунду|секунды|секунд|сек)$/iu.exec(text);
-  if (ru) return { language: 'ru', seconds: Number(ru[1] || 1) * (ru[2].toLowerCase().startsWith('мин') ? 60 : 1) };
-  const en = /^(?:set\s+(?:a\s+)?)?timer\s+(?:(?:for|to)\s+)?(\d+|one|a)\s*(minutes?|mins?|m|seconds?|secs?|s)$/iu.exec(text);
-  if (en) return { language: 'en', seconds: (Number(en[1]) || (en[1] === '0' ? 0 : 1)) * (/^m/i.test(en[2]) ? 60 : 1) };
+  const words = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, один: 1, одну: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5 };
+  const count = amount => amount ? words[amount.toLowerCase()] ?? Number(amount) : 1;
+  const ru = /^(?:(?:поставь|запусти|включи|установи)(?: мне)?\s+)?таймер\s+(?:на\s+)?(?:(\d+|один|одну|два|две|три|четыре|пять)\s*)?(минуту|минуты|минут|мин|секунду|секунды|секунд|сек)$/iu.exec(text);
+  if (ru) return { language: 'ru', seconds: count(ru[1]) * (ru[2].toLowerCase().startsWith('мин') ? 60 : 1) };
+  const en = /^(?:(?:set|start)\s+(?:(?:a|my|the)\s+)?)?timer\s+(?:(?:for|to)\s+)?(\d+|one|two|three|four|five|a)\s*(minutes?|mins?|m|seconds?|secs?|s)$/iu.exec(text);
+  if (en) return { language: 'en', seconds: count(en[1]) * (/^m/i.test(en[2]) ? 60 : 1) };
   return null;
 }
