@@ -1,5 +1,5 @@
 import { followGameLog } from './follow-game.mjs';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
@@ -797,7 +797,13 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('choose-ddnet-log', async event => {
     if (!trusted(event) || session || following) return null;
+    const defaultLog = join(app.getPath('appData'), 'DDNet', 'ai-tee-ddnet.log');
+    if (!selectedLog && statSync(defaultLog, { throwIfNoEntry: false })?.isFile()) {
+      selectedLog = defaultLog;
+      return selectedLog;
+    }
     const result = await dialog.showOpenDialog(window, {
+      defaultPath: selectedLog || defaultLog,
       properties: ['openFile'], filters: [{ name: 'DDNet log', extensions: ['log', 'txt'] }],
     });
     if (result.canceled || !result.filePaths[0]) return null;

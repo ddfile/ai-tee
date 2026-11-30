@@ -18,6 +18,12 @@ const followLabels = {
   de: ['Mir folgen', 'DDNet-Log auswählen'],
   zh: ['跟随我', '选择 DDNet 日志'],
 };
+const followGuide = {
+  en: ['To create the log, enter this in DDNet’s F1 console.', 'Restart DDNet, then select ai-tee-ddnet.log.'],
+  ru: ['Чтобы создать журнал, введи команду в консоли F1 в DDNet.', 'Перезапусти DDNet и выбери ai-tee-ddnet.log.'],
+  de: ['Gib diesen Befehl in der F1-Konsole von DDNet ein.', 'Starte DDNet neu und wähle ai-tee-ddnet.log.'],
+  zh: ['在 DDNet 中按 F1，输入以下命令。', '重启 DDNet，然后选择 ai-tee-ddnet.log。'],
+};
 follow.addEventListener('change', () => { address.required = !follow.checked; });
 chooseLog.addEventListener('click', async () => {
   const path = await window.tee.chooseDdnetLog();
@@ -49,6 +55,8 @@ function renderText() {
   followText.textContent = followLabels[locale][0];
   chooseLog.textContent = logPath ? logPath.split(/[\\/]/).at(-1) : followLabels[locale][1];
   chooseLog.title = logPath;
+  document.querySelector('#follow-help').textContent = followGuide[locale][0];
+  document.querySelector('#follow-restart').textContent = followGuide[locale][1];
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = copy(node.dataset.copy);
   nickname.placeholder = copy('nicknameHint');
   guests.placeholder = copy('guestNames');
