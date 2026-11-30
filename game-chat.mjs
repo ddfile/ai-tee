@@ -97,18 +97,53 @@ export function readTranslationPreference(question) {
   return { language: translationCode(match[1]) };
 }
 
+const literalTranslationRequests = [
+  ['en', /^(?:(?:can|could|would) you\s+|please\s+)?(?:translate\b|what does\s+(?=["“«‘']))\s*/iu],
+  ['ru', /^(?:(?:можешь|мог бы|пожалуйста)[, ]+)?перев(?:еди(?:те)?|ести|оди)(?=$|[\s:：])\s*/iu],
+  ['de', /^(?:(?:kannst du|bitte)\s+)?übersetz(?:e|en)?\b\s*/iu],
+  ['zh', /^(?:请|帮我)?翻译(?:一下)?\s*/u],
+];
+
+const translationTextLabel = /^(?:(?:this\s+)?(?:text|word|phrase)|(?:этот\s+)?(?:текст|фразу|слово)|(?:diesen\s+)?(?:text|ausdruck)|(?:dieses\s+)?wort|(?:这段|这个)?(?:文本|句子|词语?))(?=\s*[:："“«‘「『]|$)\s*/iu;
+const translationQuotes = /^(?:"(.+)"|“(.+)”|«(.+)»|'(.+)'|‘(.+)’|「(.+)」|『(.+)』)$/u;
+
 export function readGameTranslation(question, preferredLanguage = '') {
-  if (!/^(?:translate|переведи)(?:[\s:]|$)/iu.test(question)) return null;
-  const match = /^(?:translate|переведи)\s+(?:to|into|на)\s+([^:]+?)\s+(?:for|для)\s+(.+?):\s*(\S.*)$/iu.exec(question);
-  const standard = /^(?:translate|переведи)\s+(?:(?:for|для)\s+(.+?)\s+)?(?:to|into|на)\s+([^:]+):\s*(\S.*)$/iu.exec(question);
-  const short = /^(?:translate|переведи)(?:\s+(?:for|для)\s+(.+?))?\s*:\s*(\S.*)$/iu.exec(question);
-  const fields = match ? [null, match[2], match[1], match[3]] : standard ||
-    (short && !/(?:\b(?:to|into)|(?:^|\s)на)\s/iu.test(short[1] || '') ? [null, short[1], '', short[2]] : null);
-  const language = fields && (fields[2] ? translationCode(fields[2]) : translationCode(preferredLanguage));
-  const text = fields?.[3].trim().replace(/^["«“](.+)["»”]$/u, '$1');
+  const request = literalTranslationRequests.find(([, pattern]) => pattern.test(question));
+  if (!request) return null;
+  const [locale, prefix] = request;
+  const body = question.replace(prefix, '').replace(translationTextLabel, '');
+  const to = /^(?:to|into|на|auf|ins)\s+|^[成为]\s*/iu;
+  const forPlayer = /^(?:for|для|für)\s+/iu;
+  const separator = body.search(/[:：]/u);
+  const header = separator >= 0 ? body.slice(0, separator).trim() : '';
+  let payload = body;
+  let language = translationCode(preferredLanguage) || locale;
+  let recipient = '';
+  if (to.test(header) || forPlayer.test(header)) {
+    const match = /^(?:to|into|на|auf|ins)\s+(.+?)\s+(?:for|для|für)\s+(.+)$/iu.exec(header);
+    const addressed = /^(?:for|для|für)\s+(.+?)(?:\s+(?:to|into|на|auf|ins)\s+(.+))?$/iu.exec(header);
+    recipient = match?.[2] || addressed?.[1] || '';
+    const destination = match?.[1] || addressed?.[2] || (!addressed && header.replace(to, ''));
+    if (destination) language = translationCode(destination);
+    payload = body.slice(separator + 1);
+  } else if (to.test(body) || forPlayer.test(body)) {
+    const explicit = /^(?:to|into|на|auf|ins)\s+(.+?)\s+(["“«‘'「『].+)$/iu.exec(body);
+    if (!explicit) return {};
+    language = translationCode(explicit[1]);
+    payload = explicit[2];
+  }
+  payload = payload.replace(/^[:：]\s*/u, '').trim();
+  if (/^what does\s+/iu.test(question)) payload = payload.replace(/\s+mean\s*[?？]?$/iu, '');
+  const suffix = /^(.+["”»'’」』])\s*(?:(?:to|into|на|auf|ins)\s+|[成为]\s*)(.+?)[?？]?$/iu.exec(payload);
+  if (suffix && translationQuotes.test(suffix[1])) {
+    language = translationCode(suffix[2]);
+    payload = suffix[1];
+  }
+  const quotes = translationQuotes.exec(payload);
+  const text = (quotes ? quotes.slice(1).find(Boolean) : payload).trim();
   if (!language || !text || [...text].length > limit) return {};
-  const recipient = fields[1]?.trim().replace(/^["«“](.+)["»”]$/u, '$1') || '';
-  return { language, text, recipient };
+  const recipientQuotes = translationQuotes.exec(recipient);
+  return { language, text, recipient: recipientQuotes ? recipientQuotes.slice(1).find(Boolean) : recipient };
 }
 
 export function pickGameMap(question, random = Math.random) {
