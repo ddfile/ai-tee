@@ -26,7 +26,11 @@
 <div class="buttons"><button id="connect" data-copy="connect">Connect</button><button id="disconnect" data-copy="disconnect" type="button" disabled>Disconnect</button></div>
 </form>
 <p><code>AI Tee: help</code> <span data-copy="chat">in public chat</span></p>
-<footer><button id="updates" type="button"></button><span id="update-status" role="status"></span><button id="check-connection" type="button" aria-haspopup="dialog"></button></footer>
+<footer class="launcher-footer">
+  <button id="updates" type="button"></button>
+  <button id="check-connection" type="button" aria-haspopup="dialog"></button>
+  <span id="update-status" role="status"></span>
+</footer>
 
 </main>
 <dialog id="connection-check" aria-labelledby="connection-title">

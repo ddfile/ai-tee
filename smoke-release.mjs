@@ -199,8 +199,33 @@ async function prepareTransportCopy(endpoint, address) {
     document.querySelector('#close-connection').click();
     return tones;
   };
+  const checkFooter = async () => {
+    const { labels, connectionCopy } = await import('./launcher-copy.js');
+    const footer = document.querySelector('.launcher-footer');
+    if (!footer) return false;
+    const updates = document.querySelector('#updates');
+    const connection = document.querySelector('#check-connection');
+    const status = document.querySelector('#update-status');
+    const originals = [updates, connection, status].map(node => node.textContent);
+    try {
+      return Object.keys(labels).every(locale => {
+        updates.textContent = labels[locale].download + ' 0.123.456';
+        connection.textContent = connectionCopy[locale].check;
+        return ['latest', 'failed'].every(key => {
+          status.textContent = labels[locale][key];
+          const [left, right, message, frame] = [updates, connection, status, footer].map(node => node.getBoundingClientRect());
+          return left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
+            message.top >= Math.max(left.bottom, right.bottom) && message.width === frame.width &&
+            document.documentElement.scrollWidth === document.documentElement.clientWidth;
+        });
+      });
+    } finally {
+      [updates, connection, status].forEach((node, index) => { node.textContent = originals[index]; });
+    }
+  };
   const connectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: 'local-smoke-code', nickname }) + ')';
   const healthScript = '(' + checkConnection.toString() + ')()';
+  const footerScript = '(' + checkFooter.toString() + ')()';
   const control = join(work, 'transport-control.json');
   const healthOutput = join(work, 'transport-health.json');
   const uiAction = `
@@ -214,16 +239,19 @@ async function prepareTransportCopy(endpoint, address) {
       if (command.number <= commandNumber) return;
       commandNumber = command.number;
       const source = command.action === 'connect' ? ${JSON.stringify(connectScript)}
-        : command.action === 'health' ? ${JSON.stringify(healthScript)} : 'document.getElementById("disconnect").click()';
+        : command.action === 'health' ? ${JSON.stringify(healthScript)}
+          : command.action === 'footer' ? ${JSON.stringify(footerScript)} : 'document.getElementById("disconnect").click()';
       void window.webContents.executeJavaScript(source).then(result => {
-        if (command.action === 'health') writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
+        if (command.action === 'health' || command.action === 'footer') writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
       }).catch(error => console.error(error.message));
     }, 100);
     app.once('before-quit', () => clearInterval(drive));
   `;
   await writeFile(launcherFile, launcher.replace(origin, 'const gameEndpoint = ' + JSON.stringify(endpoint) + ';') + '\n' + uiAction);
   await rm(bundle);
-  return { clone, control, healthOutput, hasHealth: launcher.includes("ipcMain.handle('check-connection'") };
+  const html = await readFile(join(appFolder, 'launcher.html'), 'utf8');
+  return { clone, control, healthOutput, hasHealth: launcher.includes("ipcMain.handle('check-connection'"),
+    hasFooterGrid: html.includes('class="launcher-footer"') };
 }
 
 try {
@@ -254,13 +282,24 @@ try {
   await player.connect();
   await until('local DDNet player', () => playerOnline && currentMap === firstMap);
 
-  const { clone, control, healthOutput, hasHealth } = await prepareTransportCopy(endpoint, address);
+  const { clone, control, healthOutput, hasHealth, hasFooterGrid } = await prepareTransportCopy(endpoint, address);
   const transport = launch(join(clone, 'AI Tee.exe'), ['--user-data-dir=' + join(work, 'transport-profile')], clone);
   const issue = async (action, number) => writeFile(control, JSON.stringify({ action, number }));
   await issue('connect', 1);
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
   await until('launcher in the DDNet player list', () => state.claims === 1 && botPresent());
   let commandNumber = 1;
+  if (hasFooterGrid) {
+    const expected = ++commandNumber;
+    await issue('footer', expected);
+    await until('localized footer layout', async () => {
+      const layout = await readFile(healthOutput, 'utf8').then(JSON.parse).catch(() => null);
+      if (layout?.number !== expected) return false;
+      assert.equal(layout.result, true);
+      return true;
+    });
+    console.log('Packaged launcher footer fits all four locales.');
+  }
   if (hasHealth) {
     for (const replyTone of ['pass', 'fail']) {
       const expected = ++commandNumber;
