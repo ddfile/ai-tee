@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
-  readTranslationPreference, readLastChatTranslation, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
+  readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 
 let window, session, lastDiagnostic, following, selectedLog;
@@ -322,7 +322,10 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (!queued && team === 0 && typeof event.message === 'string' && event.message.trim() && !/^AI Tee:\s*/iu.test(event.message) &&
           [...event.message].length <= 124 && !/[\p{Cc}\p{Cf}]/u.test(event.message)) {
         if (!recentPublic.has(client_id) && recentPublic.size >= 128) recentPublic.delete(recentPublic.keys().next().value);
-        recentPublic.set(client_id, { name, text: event.message, at: Date.now() });
+        const previous = recentPublic.get(client_id);
+        const messages = previous?.name === name ? previous.messages.slice(-4) : [];
+        messages.push({ text: event.message.trim(), at: Date.now() });
+        recentPublic.set(client_id, { name, messages });
       }
       const message = greetings.address(event.message, name);
       if (!message) return;
@@ -507,9 +510,23 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const lastChat = authorized ? readLastChatTranslation(question) : null;
-      const publicMessage = lastChat && recentPublic.get(findRecipient(lastChat.name));
-      if (lastChat && (!lastChat.language || publicMessage?.name !== lastChat.name ||
-          Date.now() - publicMessage.at >= 120000)) {
+      let publicMessage;
+      if (lastChat) {
+        let nick = lastChat.name;
+        for (;;) {
+          const id = findRecipient(nick);
+          if (id !== undefined) {
+            publicMessage = recentPublic.get(id);
+            break;
+          }
+          if (!/[?？。]$/u.test(nick)) break;
+          nick = nick.slice(0, -1).trimEnd();
+        }
+        lastChat.name = nick;
+      }
+      const publicText = lastChat && publicMessage?.name === lastChat.name
+        ? recentTranslationText(publicMessage.messages, lastChat.group) : '';
+      if (lastChat && (!lastChat.language || !publicText)) {
         const hints = {
           en: ['I haven’t seen a recent public message from that nickname.', 'Choose EN, RU, DE or CN.'],
           ru: ['Не видел недавнего сообщения от этого ника в общем чате.', 'Выбери EN, RU, DE или CN.'],
@@ -522,7 +539,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       }
       const thread = availableThreads[0];
       const translation = replyTranslation ? { ...replyTranslation, recipient: thread.from, language: thread.language }
-        : lastChat ? { language: lastChat.language, text: publicMessage.text, recipient: '' }
+        : lastChat ? { language: lastChat.language, text: publicText, recipient: '' }
           : readGameTranslation(question, translationPreferences.get(name) || '');
       const recipientId = translation?.recipient ? findRecipient(translation.recipient) : undefined;
       if (translation && (!translation.language || translation.recipient && (recipientId === undefined || recipientId === client_id ||

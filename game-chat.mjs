@@ -46,20 +46,47 @@ const translationLanguages = {
 const translationCode = value => Object.keys(translationLanguages).find(code => translationLanguages[code].test(value.trim()));
 
 export function readLastChatTranslation(question) {
-  const q = question.trim().replace(/[?？。]+$/u, '');
+  const q = question.trim();
   const forms = [
     ['ru', /^переведи\s+последнее\s+сообщение\s+от\s+(.+?)(?:\s+на\s+(.+))?$/iu],
     ['en', /^translate\s+(?:the\s+)?last\s+message\s+(?:from|by)\s+(.+?)(?:\s+(?:to|into)\s+(.+))?$/iu],
     ['de', /^übersetze\s+die\s+letzte\s+nachricht\s+von\s+(.+?)(?:\s+(?:auf|ins)\s+(.+))?$/iu],
     ['zh', /^翻译\s*(.+?)\s*的最后一条消息(?:\s*(?:成|为)\s*(.+))?$/u],
   ];
+  const groups = [
+    ['ru', /^(?:(?:можешь|пожалуйста)[, ]+)?перев(?:оди|еди)\s*,?\s*(?:что\s+написал[аи]?|сообщения\s+от)\s+(.+?)(?:\s+на\s+(.+))?$/iu],
+    ['en', /^translate what (.+?) wrote(?:\s+(?:to|into)\s+(.+))?$/iu],
+    ['de', /^übersetze,? was (.+?) geschrieben hat(?:\s+auf\s+(.+))?$/iu],
+    ['zh', /^翻译\s*(.+?)\s*写的话(?:\s*(?:成|为)\s*(.+))?$/u],
+  ];
+  for (const [locale, pattern] of groups) {
+    const match = pattern.exec(q);
+    if (!match) continue;
+    return { name: match[1].trim().replace(/^["«“](.+)["»”]$/u, '$1'),
+      locale, language: match[2] ? translationCode(match[2].replace(/[?？.!。]+$/u,'')) : locale, group: true };
+  }
   for (const [locale, pattern] of forms) {
     const match = pattern.exec(q);
     if (!match) continue;
     const name = match[1].trim().replace(/^["«“](.+)["»”]$/u, '$1');
-    return { name, locale, language: match[2] ? translationCode(match[2]) : locale };
+    return { name, locale, language: match[2] ? translationCode(match[2].replace(/[?？.!。]+$/u,'')) : locale };
   }
   return null;
+}
+
+export function recentTranslationText(messages, group, now = Date.now()) {
+  const latest = messages.at(-1);
+  if (!latest || now - latest.at >= 120000) return '';
+  let text = latest.text;
+  if (!group) return text;
+  for (let index = messages.length - 2; index >= 0; index--) {
+    const part = messages[index];
+    if (now - part.at >= 120000 || messages[index + 1].at - part.at > 12000) break;
+    const joined = part.text + (/^[?!.,:;！？。，]/u.test(text) ? '' : ' ') + text;
+    if ([...joined].length > limit) break;
+    text = joined;
+  }
+  return text;
 }
 
 export function readTranslationPreference(question) {
