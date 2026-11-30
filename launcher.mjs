@@ -1,7 +1,7 @@
 import { followGameLog } from './follow-game.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
@@ -818,14 +818,30 @@ async function connect(address, password, code, ownerNickname, guests) {
 }
 
 const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
+const launcherHeights = { compact: 665, follow: 755 };
 let checkingConnection = false;
 app.whenReady().then(async () => {
   window = new BrowserWindow({
-    width:460,height:755,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
+    width:460,height:launcherHeights.compact,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
     webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
   });
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  ipcMain.handle('size-for-follow-mode', (event, enabled) => {
+    if (!trusted(event) || closing || typeof enabled !== 'boolean') return;
+    const bounds = window.getBounds();
+    const { y, height: available } = screen.getDisplayMatching(bounds).workArea;
+    const height = Math.min(available, enabled ? launcherHeights.follow : launcherHeights.compact);
+    const top = Math.max(y, Math.min(bounds.y, y + available - height));
+    if (bounds.height !== height || bounds.y !== top) {
+      window.setResizable(true);
+      try {
+        window.setBounds({ ...bounds, y: top, height });
+      } finally {
+        window.setResizable(false);
+      }
+    }
+  });
   ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
         typeof password === 'string' && password.length <= 128 &&

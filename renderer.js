@@ -36,7 +36,10 @@ function renderFollowMode() {
     de: 'Wird aus dem DDNet-Log ermittelt', zh: '从 DDNet 日志自动读取',
   }[locale] : 'hostname:8303';
 }
-follow.addEventListener('change', renderFollowMode);
+follow.addEventListener('change', () => {
+  renderFollowMode();
+  void window.tee.sizeForFollowMode(follow.checked);
+});
 chooseLog.addEventListener('click', async () => {
   const path = await window.tee.chooseDdnetLog();
   if (path) { logPath = path; follow.checked = true; renderText(); }

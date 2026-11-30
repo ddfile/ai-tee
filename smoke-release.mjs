@@ -207,20 +207,59 @@ async function prepareTransportCopy(endpoint, address) {
     const updates = document.querySelector('#updates');
     const connection = document.querySelector('#check-connection');
     const status = document.querySelector('#update-status');
+    const language = document.querySelector('#language');
+    const follow = document.querySelector('#follow');
+    const diagnostic = document.querySelector('#copy-diagnostic');
     const originals = [updates, connection, status].map(node => node.textContent);
+    const originalLanguage = language.value;
+    const originalFollow = follow.checked;
+    const originalDiagnostic = diagnostic.hidden;
+    const initialHeight = window.innerHeight;
+    const setFollow = async enabled => {
+      const before = window.innerHeight;
+      const changed = follow.checked !== enabled;
+      follow.checked = enabled;
+      follow.dispatchEvent(new Event('change'));
+      if (changed && typeof window.tee.sizeForFollowMode === 'function') {
+        for (let tick = 0; tick < 40 && window.innerHeight === before; tick++) {
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+      }
+    };
     try {
-      return Object.keys(labels).every(locale => {
-        updates.textContent = labels[locale].download + ' 0.123.456';
-        connection.textContent = connectionCopy[locale].check;
-        return ['latest', 'failed'].every(key => {
-          status.textContent = labels[locale][key];
-          const [left, right, message, frame] = [updates, connection, status, footer].map(node => node.getBoundingClientRect());
-          return left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
-            message.top >= Math.max(left.bottom, right.bottom) && message.width === frame.width &&
-            document.documentElement.scrollWidth === document.documentElement.clientWidth;
-        });
-      });
+      diagnostic.hidden = false;
+      const modes = typeof window.tee.sizeForFollowMode === 'function' ? [false, true, false] : [false];
+      for (const enabled of modes) {
+        await setFollow(enabled);
+        const modeHeight = window.innerHeight;
+        if (modes.length > 1 && (enabled ? modeHeight <= initialHeight : modeHeight !== initialHeight)) {
+          return { enabled, initialHeight, modeHeight };
+        }
+        for (const locale of Object.keys(labels)) {
+          language.value = locale;
+          language.dispatchEvent(new Event('change'));
+          updates.textContent = labels[locale].download + ' 0.123.456';
+          connection.textContent = connectionCopy[locale].check;
+          for (const key of ['latest', 'failed']) {
+            status.textContent = labels[locale][key];
+            const [left, right, message, frame] = [updates, connection, status, footer].map(node => node.getBoundingClientRect());
+            if (!(left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
+              message.top >= Math.max(left.bottom, right.bottom) && message.width === frame.width &&
+              document.documentElement.scrollWidth === document.documentElement.clientWidth &&
+              document.documentElement.scrollHeight === document.documentElement.clientHeight && window.innerHeight === modeHeight)) {
+              return { locale, key, enabled, modeHeight, viewport: [window.innerWidth, window.innerHeight],
+                content: [document.documentElement.scrollWidth, document.documentElement.scrollHeight], footerBottom: frame.bottom };
+            }
+          }
+        }
+        if (enabled) await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      return true;
     } finally {
+      diagnostic.hidden = originalDiagnostic;
+      await setFollow(originalFollow);
+      language.value = originalLanguage;
+      language.dispatchEvent(new Event('change'));
       [updates, connection, status].forEach((node, index) => { node.textContent = originals[index]; });
     }
   };
@@ -286,7 +325,9 @@ try {
   await until('local DDNet player', () => playerOnline && currentMap === firstMap);
 
   const { clone, control, healthOutput, hasHealth, hasFooterGrid, hasSummary } = await prepareTransportCopy(endpoint, address);
-  const transport = launch(join(clone, 'AI Tee.exe'), ['--user-data-dir=' + join(work, 'transport-profile')], clone);
+  const transport = launch(join(clone, 'AI Tee.exe'), [
+    '--user-data-dir=' + join(work, 'transport-profile'), '--disable-background-timer-throttling',
+  ], clone);
   const issue = async (action, number) => writeFile(control, JSON.stringify({ action, number }));
   await issue('connect', 1);
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
@@ -298,7 +339,7 @@ try {
     await until('localized footer layout', async () => {
       const layout = await readFile(healthOutput, 'utf8').then(JSON.parse).catch(() => null);
       if (layout?.number !== expected) return false;
-      assert.equal(layout.result, true);
+      assert.equal(layout.result, true, JSON.stringify(layout.result));
       return true;
     });
     console.log('Packaged launcher footer fits all four locales.');
