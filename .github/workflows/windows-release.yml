@@ -29,6 +29,19 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$name").Hash.ToLowerInvariant()
           "$hash  $name" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           "RELEASE_ASSET=dist/$name" >> $env:GITHUB_ENV
+      - name: Smoke-test the Windows release
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ddnetZip = Join-Path $env:RUNNER_TEMP 'DDNet-20.1.1-win64.zip'
+          $ddnetRoot = Join-Path $env:RUNNER_TEMP 'ai-tee-ddnet-smoke'
+          Invoke-WebRequest 'https://ddnet.org/downloads/DDNet-20.1.1-win64.zip' -OutFile $ddnetZip
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $ddnetZip).Hash -ine '83854f827978b9ed8b1295d12338e4b6b08e7a00393f0a3c2cf54a1a6cb92dc4') {
+            throw "DDNet smoke server checksum does not match the pinned release"
+          }
+          Expand-Archive -LiteralPath $ddnetZip -DestinationPath $ddnetRoot
+          node smoke-release.mjs --installer $env:RELEASE_ASSET --ddnet-dir (Join-Path $ddnetRoot 'DDNet-20.1.1-win64')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish release
         shell: pwsh
         env:

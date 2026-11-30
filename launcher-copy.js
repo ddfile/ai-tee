@@ -7,6 +7,57 @@ const strings = {
 };
 export const labels = Object.fromEntries(Object.entries(strings).map(([lang, values]) => [lang, Object.fromEntries(keys.map((key, index) => [key, values[index]]))]));
 
+export const connectionCopy = {
+ en: {
+  check: 'Check connection', close: 'Close', pending: 'Checking DDNet and DDFile…', failed: 'Could not complete the check.',
+  disclaimer: 'The DDFile check does not send a question or run the AI model.',
+  target: 'Server setup', connection: 'DDNet', access: 'DDFile access', renewal: 'Session renewal', reply: 'Answer endpoint',
+  addressReady: 'Server address is valid', invalidAddress: 'Enter a valid server address',
+  logReady: 'DDNet log is readable', missingLog: 'Select a readable DDNet log', missingNickname: 'Enter your in-game name',
+  connected: 'AI Tee is connected', connecting: 'Connecting', waitingForGame: 'Waiting for a server in the log', disconnected: 'AI Tee is disconnected',
+  noCode: 'Enter an access code to verify it', malformedCode: 'Paste only the access code', accessPending: 'Authorizing the session',
+  accessValid: 'Verified', accessDenied: 'Code invalid or access denied', sessionExpired: 'Session expired or ended', accessUnknown: 'Could not verify access',
+  renewalNotRun: 'No active session', renewalPending: 'First renewal pending', renewalDelayed: 'Last renewal failed', renewalSucceeded: 'Last renewal succeeded',
+  replyReady: 'Reply service preflight passed', replyUnavailable: 'DDFile service unavailable', replyNotChecked: 'Not checked',
+ },
+ de: {
+  check: 'Verbindung prüfen', close: 'Schließen', pending: 'DDNet und DDFile werden geprüft…', failed: 'Die Prüfung konnte nicht abgeschlossen werden.',
+  disclaimer: 'Die DDFile-Prüfung sendet keine Frage und startet kein KI-Modell.',
+  target: 'Server-Einstellungen', connection: 'DDNet', access: 'DDFile-Zugang', renewal: 'Sitzungsverlängerung', reply: 'Antwortdienst',
+  addressReady: 'Serveradresse ist gültig', invalidAddress: 'Gültige Serveradresse eingeben',
+  logReady: 'DDNet-Log ist lesbar', missingLog: 'Lesbares DDNet-Log auswählen', missingNickname: 'Spielernamen eingeben',
+  connected: 'AI Tee ist verbunden', connecting: 'Verbindungsaufbau', waitingForGame: 'Wartet auf Server im Log', disconnected: 'AI Tee ist getrennt',
+  noCode: 'Zur Prüfung einen Zugangscode eingeben', malformedCode: 'Nur den Zugangscode einfügen', accessPending: 'Sitzung wird autorisiert',
+  accessValid: 'Bestätigt', accessDenied: 'Code ungültig oder Zugriff verweigert', sessionExpired: 'Sitzung abgelaufen oder beendet', accessUnknown: 'Zugang nicht überprüfbar',
+  renewalNotRun: 'Keine aktive Sitzung', renewalPending: 'Erste Verlängerung steht aus', renewalDelayed: 'Letzte Verlängerung fehlgeschlagen', renewalSucceeded: 'Letzte Verlängerung erfolgreich',
+  replyReady: 'Vorprüfung bestanden', replyUnavailable: 'DDFile-Dienst nicht verfügbar', replyNotChecked: 'Nicht geprüft',
+ },
+ ru: {
+  check: 'Проверить подключение', close: 'Закрыть', pending: 'Проверяем DDNet и DDFile…', failed: 'Не удалось завершить проверку.',
+  disclaimer: 'Проверка DDFile не отправляет вопрос и не запускает модель ИИ.',
+  target: 'Настройка сервера', connection: 'DDNet', access: 'Доступ DDFile', renewal: 'Продление сессии', reply: 'Сервис ответов',
+  addressReady: 'Формат адреса корректен', invalidAddress: 'Введи корректный адрес сервера',
+  logReady: 'Журнал DDNet доступен для чтения', missingLog: 'Выбери доступный журнал DDNet', missingNickname: 'Введи свой игровой ник',
+  connected: 'AI Tee подключён', connecting: 'Подключаемся', waitingForGame: 'Ждём адрес сервера в журнале', disconnected: 'AI Tee отключён',
+  noCode: 'Введи код доступа для проверки', malformedCode: 'Вставь только код доступа', accessPending: 'Проверяем доступ к сессии',
+  accessValid: 'Подтверждён', accessDenied: 'Код недействителен или доступ закрыт', sessionExpired: 'Сессия истекла или завершилась', accessUnknown: 'Не удалось проверить доступ',
+  renewalNotRun: 'Нет активной сессии', renewalPending: 'Первого продления ещё не было', renewalDelayed: 'Последнее продление не удалось', renewalSucceeded: 'Последнее продление прошло успешно',
+  replyReady: 'Предварительная проверка пройдена', replyUnavailable: 'Сервис DDFile недоступен', replyNotChecked: 'Не проверялся',
+ },
+ zh: {
+  check: '检查连接', close: '关闭', pending: '正在检查 DDNet 和 DDFile…', failed: '无法完成检查。',
+  disclaimer: '检查 DDFile 时不会发送问题或运行 AI 模型。',
+  target: '服务器设置', connection: 'DDNet', access: 'DDFile 访问权限', renewal: '会话续期', reply: '回复服务',
+  addressReady: '服务器地址格式有效', invalidAddress: '请输入有效的服务器地址',
+  logReady: 'DDNet 日志可以读取', missingLog: '请选择可读取的 DDNet 日志', missingNickname: '请输入游戏昵称',
+  connected: 'AI Tee 已连接', connecting: '正在连接', waitingForGame: '正在等待日志中的服务器地址', disconnected: 'AI Tee 已断开',
+  noCode: '请输入访问码进行验证', malformedCode: '请仅粘贴访问码', accessPending: '正在验证会话权限',
+  accessValid: '已验证', accessDenied: '访问码无效或无权访问', sessionExpired: '会话已过期或结束', accessUnknown: '无法验证访问权限',
+  renewalNotRun: '没有有效会话', renewalPending: '等待首次续期', renewalDelayed: '上次续期失败', renewalSucceeded: '上次续期成功',
+  replyReady: '预检已通过', replyUnavailable: 'DDFile 服务不可用', replyNotChecked: '未检查',
+ },
+};
+
 const statuses = {
  'Disconnected': ['Getrennt','Отключено','已断开'],
  'Waiting for your next DDNet connection…': ['Warte auf deine nächste DDNet-Verbindung…','Жду подключения DDNet…','等待 DDNet 连接…'],

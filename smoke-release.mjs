@@ -1,0 +1,332 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
+import { mkdir, mkdtemp, cp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer as httpServer } from 'node:http';
+import { createServer as tcpServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import asar from '@electron/asar';
+import { Client } from 'teeworlds';
+
+const execute = promisify(execFile);
+const loopback = '127.0.0.1';
+const nickname = 'AITSmoke';
+const args = process.argv.slice(2);
+const option = name => {
+  const at = args.indexOf(name);
+  return at < 0 ? '' : args[at + 1];
+};
+const unpacked = resolve(option('--app-dir') || 'dist/win-unpacked');
+assert.equal(process.platform, 'win32', 'The launcher smoke runs on Windows.');
+assert.ok(option('--ddnet-dir'), 'Pass --ddnet-dir pointing to an isolated DDNet release directory.');
+const ddnet = resolve(option('--ddnet-dir'));
+const mapsDirectory = resolve(option('--maps-dir') || join(ddnet, 'data', 'maps'));
+const maps = (await readdir(mapsDirectory)).filter(file => /^[\w-]+\.map$/iu.test(file)).sort();
+assert.ok(maps.length >= 2, 'Provide at least two DDNet maps for the local map switch.');
+const [firstMap, secondMap] = maps.map(file => file.slice(0, -4));
+const work = await mkdtemp(join(tmpdir(), 'ai-tee-smoke-'));
+const children = [];
+const chat = [];
+let player;
+let fixture;
+
+function launch(file, parameters, directory) {
+  const child = spawn(file, parameters, { cwd: directory, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const state = { child, output: '', failed: false };
+  children.push(state);
+  child.on('exit', () => { state.failed = true; });
+  child.on('error', error => { state.failed = true; state.output += error.message; });
+  for (const stream of [child.stdout, child.stderr]) {
+    stream?.on('data', data => { state.output = (state.output + data.toString()).slice(-7000); });
+  }
+  return state;
+}
+
+async function stopProcess(state) {
+  if (state.child.pid && state.child.exitCode === null) {
+    await execute('taskkill.exe', ['/pid', String(state.child.pid), '/t', '/f'], { windowsHide: true }).catch(() => {});
+  }
+}
+
+async function until(description, check, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    if (children.some(state => state.failed)) throw new Error('A child process exited while waiting for ' + description);
+    await delay(175);
+  }
+  throw new Error('Timed out waiting for ' + description);
+}
+
+async function freeUdpPort() {
+  const socket = createSocket('udp4');
+  try {
+    return await new Promise((resolvePort, reject) => {
+      socket.once('error', reject);
+      socket.bind(0, loopback, () => resolvePort(socket.address().port));
+    });
+  } finally {
+    await new Promise(resolveClose => socket.close(resolveClose));
+  }
+}
+
+async function freeTcpPort() {
+  const server = tcpServer();
+  try {
+    return await new Promise((resolvePort, reject) => {
+      server.once('error', reject);
+      server.listen(0, loopback, () => resolvePort(server.address().port));
+    });
+  } finally {
+    await new Promise(resolveClose => server.close(resolveClose));
+  }
+}
+
+async function verifyStartup() {
+  const installer = option('--installer');
+  let appDirectory = unpacked;
+  if (installer) {
+    // NSIS writes user-level app installation data. Run installation only on the disposable CI runner.
+    assert.equal(process.env.GITHUB_ACTIONS, 'true', '--installer requires a disposable GitHub runner.');
+    appDirectory = join(work, 'installed');
+    await execute(resolve(installer), ['/S', '/D=' + appDirectory], { windowsHide: true, timeout: 60000 });
+  }
+  const debugPort = await freeTcpPort();
+  const exact = launch(join(appDirectory, 'AI Tee.exe'), [
+    '--user-data-dir=' + join(work, 'startup-profile'),
+    '--remote-debugging-address=' + loopback,
+    '--remote-debugging-port=' + debugPort,
+  ], appDirectory);
+  try {
+    await until('the release executable renderer', async () => {
+      const pages = await fetch('http://' + loopback + ':' + debugPort + '/json/list', {
+        signal: AbortSignal.timeout(1500),
+      }).then(response => response.json()).catch(() => []);
+      return pages.some(page => page.type === 'page' && page.title === 'AI Tee' && page.url.endsWith('/launcher.html'));
+    });
+  } finally {
+    await stopProcess(exact);
+    children.splice(children.indexOf(exact), 1);
+  }
+  console.log(installer ? 'Release installer and unmodified application startup passed.' : 'Unmodified packaged executable startup passed.');
+}
+
+async function setupFixture(state) {
+  fixture = httpServer(async (request, response) => {
+    const reply = (status, data) => {
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(data));
+    };
+    try {
+      assert.equal(request.method, 'POST');
+      assert.equal(request.url, '/game');
+      let body = '';
+      for await (const chunk of request) {
+        body += chunk;
+        assert.ok(body.length <= 8192);
+      }
+      const input = JSON.parse(body);
+      assert.equal(input.server, state.address);
+      assert.equal(input.sessionVersion, 1);
+      if (input.action === 'claim') {
+        assert.equal(input.ownerNickname, nickname);
+        state.claims += 1;
+        return reply(200, { nicks: [nickname], memberNicks: [nickname], session: 'local-smoke-session' });
+      }
+      if (input.action === 'release') {
+        state.releases += 1;
+        return reply(200, {});
+      }
+      if (input.action === 'renew') return reply(200, {});
+      if (input.action === 'roster') return reply(200, { nicks: [nickname], memberNicks: [nickname], session: 'local-smoke-session' });
+      if (input.action === 'health') {
+        state.health += 1;
+        const ready = state.health === 1;
+        return reply(ready ? 200 : 503, { ok: ready, access: 'valid', reply: ready ? 'ready' : 'unavailable' });
+      }
+      assert.equal(input.nickname, nickname);
+      const step = state.pending.shift();
+      assert.ok(step, 'Unexpected forwarded question');
+      assert.equal(input.question, step.question);
+      if (step.map) assert.equal(input.mapName, step.map);
+      if (step.previousQuestion) assert.equal(input.history.at(-2)?.content, step.previousQuestion);
+      if (step.feedbackReceipt) assert.equal(input.feedbackReceipt, step.feedbackReceipt);
+      if (step.priorDialogue) assert.deepEqual(input.dialogue, step.priorDialogue);
+      if (step.private) {
+        assert.deepEqual(input.history, []);
+        assert.equal(input.dialogue, null);
+      }
+      return reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue });
+    } catch (error) {
+      state.errors.push(error.message);
+      return reply(500, { error: 'invalid_smoke_exchange' });
+    }
+  });
+  await new Promise((ready, reject) => {
+    fixture.once('error', reject);
+    fixture.listen(0, loopback, ready);
+  });
+  return 'http://' + loopback + ':' + fixture.address().port + '/game';
+}
+
+async function prepareTransportCopy(endpoint, address) {
+  const clone = join(work, 'transport-app');
+  await cp(unpacked, clone, { recursive: true });
+  const resources = join(clone, 'resources');
+  const bundle = join(resources, 'app.asar');
+  const appFolder = join(resources, 'app');
+  asar.extractAll(bundle, appFolder);
+  const launcherFile = join(appFolder, 'launcher.mjs');
+  const launcher = await readFile(launcherFile, 'utf8');
+  const origin = "const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';";
+  assert.ok(launcher.includes(origin), 'Launcher API fixture replacement no longer matches.');
+  const fillForm = fields => {
+    for (const [name, value] of Object.entries(fields)) document.getElementById(name).value = value;
+    document.querySelector('form').requestSubmit();
+  };
+  const checkConnection = async () => {
+    const status = document.querySelector('#status');
+    for (let i = 0; status.dataset.state !== 'online' && i < 100; i += 1) await new Promise(resolve => setTimeout(resolve, 100));
+    if (status.dataset.state !== 'online') throw new Error('Launcher UI did not become online before the connection check.');
+    document.querySelector('#check-connection').click();
+    const results = document.querySelector('#connection-results');
+    for (let i = 0; results.hidden && i < 100; i += 1) await new Promise(resolve => setTimeout(resolve, 100));
+    const tones = Object.fromEntries(Array.from(results.querySelectorAll('[data-health-field]'), field =>
+      [field.dataset.healthField, field.dataset.tone]));
+    document.querySelector('#close-connection').click();
+    return tones;
+  };
+  const connectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: 'local-smoke-code', nickname }) + ')';
+  const healthScript = '(' + checkConnection.toString() + ')()';
+  const control = join(work, 'transport-control.json');
+  const healthOutput = join(work, 'transport-health.json');
+  const uiAction = `
+    const actionFile = ${JSON.stringify(control)};
+    let commandNumber = 0;
+    const drive = setInterval(() => {
+      if (!window || window.isDestroyed() || window.webContents.isLoadingMainFrame() ||
+          !window.webContents.getURL().endsWith('/launcher.html')) return;
+      let command;
+      try { command = JSON.parse(readFileSync(actionFile, 'utf8')); } catch { return; }
+      if (command.number <= commandNumber) return;
+      commandNumber = command.number;
+      const source = command.action === 'connect' ? ${JSON.stringify(connectScript)}
+        : command.action === 'health' ? ${JSON.stringify(healthScript)} : 'document.getElementById("disconnect").click()';
+      void window.webContents.executeJavaScript(source).then(result => {
+        if (command.action === 'health') writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
+      }).catch(error => console.error(error.message));
+    }, 100);
+    app.once('before-quit', () => clearInterval(drive));
+  `;
+  await writeFile(launcherFile, launcher.replace(origin, 'const gameEndpoint = ' + JSON.stringify(endpoint) + ';') + '\n' + uiAction);
+  await rm(bundle);
+  return { clone, control, healthOutput, hasHealth: launcher.includes("ipcMain.handle('check-connection'") };
+}
+
+try {
+  await verifyStartup();
+  const port = await freeUdpPort();
+  const address = loopback + ':' + port;
+  const state = { address, claims: 0, releases: 0, health: 0, errors: [], pending: [] };
+  const endpoint = await setupFixture(state);
+  const serverDirectory = join(work, 'server');
+  await mkdir(join(serverDirectory, 'maps'), { recursive: true });
+  for (const name of [firstMap, secondMap]) await cp(join(mapsDirectory, name + '.map'), join(serverDirectory, 'maps', name + '.map'));
+  await writeFile(join(serverDirectory, 'storage.cfg'), 'add_path $CURRENTDIR\n');
+  const rconPassword = 'local-ai-tee-smoke';
+  await writeFile(join(serverDirectory, 'autoexec_server.cfg'), [
+    'bindaddr ' + loopback, 'sv_port ' + port, 'sv_map ' + firstMap, 'sv_name AI Tee release smoke',
+    'sv_register 0', 'sv_sixup 0', 'sv_spamprotection 0', 'sv_rcon_password ' + rconPassword,
+  ].join('\n') + '\n');
+  const ddnetServer = launch(join(ddnet, 'DDNet-Server.exe'), [], serverDirectory);
+  await until('local DDNet map startup', () => /found \d+ maps for maplist/iu.test(ddnetServer.output), 15000);
+  let playerOnline = false;
+  player = new Client(loopback, port, nickname, { identity: {
+    name: nickname, clan: '', skin: 'default', country: -1, use_custom_color: 0, color_body: 0, color_feet: 0,
+  } });
+  let currentMap;
+  player.on('map_change', ({ map_name }) => { currentMap = map_name; });
+  player.on('connected', () => { playerOnline = true; });
+  player.on('message', message => chat.push(message));
+  await player.connect();
+  await until('local DDNet player', () => playerOnline && currentMap === firstMap);
+
+  const { clone, control, healthOutput, hasHealth } = await prepareTransportCopy(endpoint, address);
+  const transport = launch(join(clone, 'AI Tee.exe'), ['--user-data-dir=' + join(work, 'transport-profile')], clone);
+  const issue = async (action, number) => writeFile(control, JSON.stringify({ action, number }));
+  await issue('connect', 1);
+  const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
+  await until('launcher in the DDNet player list', () => state.claims === 1 && botPresent());
+  let commandNumber = 1;
+  if (hasHealth) {
+    for (const replyTone of ['pass', 'fail']) {
+      const expected = ++commandNumber;
+      await issue('health', expected);
+      await until('connection check result', async () => {
+        const status = await readFile(healthOutput, 'utf8').then(JSON.parse).catch(() => null);
+        if (status?.number !== expected) return false;
+        assert.equal(status.result.connection, 'pass');
+        assert.equal(status.result.access, 'pass');
+        assert.equal(status.result.reply, replyTone);
+        return true;
+      });
+    }
+    console.log('Packaged connection check kept DDNet and DDFile reply status separate.');
+  } else {
+    assert.ok(!option('--installer'), 'The new release is missing the connection check.');
+  }
+  await delay(1600);
+
+  const question = 'What is the fixture record?';
+  const dialogue = { kind: 'record', map: firstMap };
+  async function exchange(prompt, step, whisper = false) {
+    const start = chat.length;
+    state.pending.push(step);
+    player.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
+    await until('DDNet chat reply to ' + prompt, () => {
+      assert.deepEqual(state.errors, []);
+      return chat.slice(start).some(row => row.message.includes(step.reply) && (whisper
+        ? row.team === 3 && row.message.startsWith('AI Tee: ')
+        : row.team === 0 && row.author?.ClientInfo?.name === 'AI Tee'));
+    }, 12000);
+    if (whisper) assert.ok(!chat.slice(start).some(row => row.team === 0 && row.message.includes(step.reply)));
+    assert.equal(state.pending.length, 0);
+    // The release client intentionally rate-limits regular answers.
+    await delay(4800);
+  }
+  await exchange(question, { question, reply: 'Fixture record: 12.34.', map: firstMap, dialogue, receipt: 'fixture-public-answer' });
+  await exchange('I meant this map', { question: 'I meant this map', reply: 'Fixture map correction.', previousQuestion: question,
+    priorDialogue: dialogue, map: firstMap, receipt: 'fixture-corrected-answer' });
+  await exchange('report - wrong time', { question: 'report - wrong time', reply: 'Answer reported.', feedbackReceipt: 'fixture-corrected-answer' });
+  await exchange('When did that happen?', { question: 'When did that happen?', map: firstMap, private: true, reply: 'Fixture private reply.' }, true);
+
+  let authenticated = false;
+  player.rcon.on('rcon_auth_status', result => { authenticated = result.AuthLevel > 0; });
+  player.rcon.auth(rconPassword);
+  await until('local map-switch authentication', () => authenticated);
+  player.rcon.rcon('sv_map ' + secondMap);
+  await until('second DDNet map', () => currentMap === secondMap && botPresent());
+  await delay(1500);
+  await exchange(question, { question, reply: 'Fixture second map reply.', map: secondMap });
+  await issue('disconnect', ++commandNumber);
+  await until('launcher disconnect and lease release', () => state.releases === 1 && !botPresent());
+  await issue('connect', ++commandNumber);
+  await until('launcher reconnect', () => state.claims === 2 && botPresent());
+  assert.equal(transport.failed, false);
+  console.log('Packaged DDNet transport passed: public chat, follow-up, feedback, /w, map switch and reconnect.');
+} catch (error) {
+  for (const state of children) if (state.output) console.error(state.output);
+  for (const row of chat.slice(-16)) console.error('DDNet chat', row.team, row.author?.ClientInfo?.name || 'server', row.message);
+  throw error;
+} finally {
+  if (player) await player.Disconnect().catch(() => {});
+  for (const state of children.reverse()) await stopProcess(state);
+  if (fixture) await new Promise(complete => fixture.close(complete));
+  const resolvedWork = await realpath(work);
+  assert.equal(dirname(resolvedWork), await realpath(tmpdir()));
+  assert.match(basename(resolvedWork), /^ai-tee-smoke-[a-z0-9]+$/iu);
+  await rm(resolvedWork, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+}

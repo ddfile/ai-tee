@@ -1,5 +1,5 @@
 import { followGameLog } from './follow-game.mjs';
-import { statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +11,7 @@ import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGa
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
   readGameReport } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
+import { checkDdfileConnection, connectionSnapshot, parseGameAddress } from './connection-health.mjs';
 
 let window, session, lastDiagnostic, following, selectedLog;
 let closing = false;
@@ -43,6 +44,12 @@ function defaultDdnetLog() {
 
 function hasDdnetLog(path) {
   try { return statSync(path, { throwIfNoEntry: false })?.isFile() === true; }
+  catch { return false; }
+}
+
+function canReadDdnetLog(path) {
+  if (!hasDdnetLog(path)) return false;
+  try { accessSync(path, constants.R_OK); return true; }
   catch { return false; }
 }
 
@@ -130,9 +137,9 @@ async function stop(message = 'Disconnected', state = 'idle', reason = 'connecti
 async function connect(address, password, code, ownerNickname, guests) {
   if (session || closing) return;
   lastDiagnostic = undefined;
-  const match = /^(?:ddnet:\/\/)?([a-z0-9.-]+)(?::([0-9]{1,5}))?$/i.exec(address.trim());
-  const port = Number(match?.[2] ?? 8303);
-  if (!match || port < 1 || port > 65535) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
+  const target = parseGameAddress(address);
+  if (!target) return show('error', 'Enter a hostname or IPv4 address with a valid port.');
+  const { host, port } = target;
   const active = { abort: new AbortController(), playerTimers: new Map(), conversations: new Map(), greetedRudra: false };
   const greetingFile = join(app.getPath('userData'), 'game-greetings.json');
   const greeted = new Map();
@@ -163,7 +170,7 @@ async function connect(address, password, code, ownerNickname, guests) {
   show('connecting', 'Connecting…');
   active.timeout = setTimeout(() => void stop('Connection timed out', 'error', 'connect_timeout'), 20000);
   try {
-    const {address: ip} = await lookup(match[1], {family:4});
+    const {address: ip} = await lookup(host, {family:4});
     if (session !== active || active.stopping) return;
     const server = ip + ':' + port;
     const instance = randomUUID();
@@ -803,6 +810,7 @@ async function connect(address, password, code, ownerNickname, guests) {
 }
 
 const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
+let checkingConnection = false;
 app.whenReady().then(async () => {
   window = new BrowserWindow({
     width:460,height:755,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
@@ -839,6 +847,39 @@ app.whenReady().then(async () => {
     if (result.canceled || !result.filePaths[0]) return null;
     selectedLog = result.filePaths[0];
     return selectedLog;
+  });
+  ipcMain.handle('check-connection', async (event, { address, code, nickname, follow } = {}) => {
+    if (!trusted(event) || checkingConnection || closing || typeof address !== 'string' || address.length > 260 ||
+        typeof nickname !== 'string' || nickname.length > 32 || typeof code !== 'string' || code.length > 700 ||
+        typeof follow !== 'boolean') return null;
+    checkingConnection = true;
+    const active = session;
+    const mode = following;
+    try {
+      const readActive = active?.claimed && !active.stopping;
+      // Use the existing session credential in the main process. Never return it through IPC.
+      const idleCode = !active ? mode?.code || code.trim() : '';
+      const codeValid = /^[\w.-]{1,700}$/u.test(idleCode);
+      const request = readActive
+        ? () => active.leaseRequest({ action: 'health' }, AbortSignal.any([active.abort.signal, AbortSignal.timeout(8000)]))
+        : codeValid ? () => fetch(gameEndpoint, {
+          method: 'POST', redirect: 'error',
+          headers: { authorization: 'Bearer ' + idleCode, 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'health', sessionVersion: 0 }),
+          signal: AbortSignal.timeout(8000),
+        }) : null;
+      const health = await checkDdfileConnection(request, active && !active.stopping ? 'accessPending' : idleCode ? 'malformedCode' : 'noCode');
+      const local = connectionSnapshot({
+        active: session, following, follow, address, nickname: following?.nickname || nickname.trim(),
+        logReadable: (following || follow) && canReadDdnetLog(selectedLog || defaultDdnetLog()),
+      });
+      if (active !== session || mode !== following || readActive && active.stopping) {
+        return { ...local, access: 'accessUnknown', reply: 'replyNotChecked' };
+      }
+      return { ...local, ...health };
+    } finally {
+      checkingConnection = false;
+    }
   });
   ipcMain.handle('code', event => {
     if (trusted(event)) return shell.openExternal('https://ddfile.tw/ai-tee');

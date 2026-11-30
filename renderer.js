@@ -1,4 +1,4 @@
-import { labels, translateStatus } from './launcher-copy.js';
+import { connectionCopy, labels, translateStatus } from './launcher-copy.js';
 
 const address = document.querySelector('#address');
 const password = document.querySelector('#password');
@@ -52,6 +52,13 @@ const diagnosticLabels = {
 const language = document.querySelector('#language');
 const updates = document.querySelector('#updates');
 const updateStatus = document.querySelector('#update-status');
+const checkConnection = document.querySelector('#check-connection');
+const connectionDialog = document.querySelector('#connection-check');
+const connectionMessage = document.querySelector('#connection-message');
+const connectionResults = document.querySelector('#connection-results');
+const connectionFields = [...document.querySelectorAll('[data-health-field]')];
+const passed = new Set(['addressReady', 'logReady', 'connected', 'accessValid', 'renewalSucceeded', 'replyReady']);
+const failed = new Set(['invalidAddress', 'missingLog', 'missingNickname', 'malformedCode', 'accessDenied', 'sessionExpired', 'renewalDelayed', 'replyUnavailable']);
 let locale = 'en';
 try { locale = localStorage.getItem('ai-tee-language') || 'en'; } catch {}
 if (!Object.hasOwn(labels,locale)) locale = 'en';
@@ -59,7 +66,25 @@ let message = { key: 'ready' };
 let updateMessage = '';
 let available = null;
 let version = '';
+let checkState = '';
+let connectionHealth;
 const copy = key => labels[locale][key];
+
+function renderConnection() {
+  const text = connectionCopy[locale];
+  checkConnection.textContent = document.querySelector('#connection-title').textContent = text.check;
+  document.querySelector('#close-connection').textContent = text.close;
+  document.querySelector('#connection-note').textContent = text.disclaimer;
+  connectionMessage.textContent = text[checkState] || '';
+  connectionMessage.hidden = !checkState;
+  connectionResults.hidden = !connectionHealth;
+  for (const el of document.querySelectorAll('[data-health-copy]')) el.textContent = text[el.dataset.healthCopy];
+  for (const el of connectionFields) {
+    const status = connectionHealth?.[el.dataset.healthField];
+    el.textContent = text[status] || '';
+    el.dataset.tone = passed.has(status) ? 'pass' : failed.has(status) ? 'fail' : 'neutral';
+  }
+}
 
 function renderText() {
   document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale;
@@ -79,6 +104,7 @@ function renderText() {
   diagnostic.textContent = diagnosticLabels[locale][diagnosticState];
   updates.textContent = available ? copy('download') + ' ' + available : copy('check');
   updateStatus.textContent = updateMessage ? copy(updateMessage) : version ? 'v' + version : '';
+  renderConnection();
 }
 language.addEventListener('change', () => {
   locale = language.value;
@@ -103,6 +129,22 @@ updates.addEventListener('click', async () => {
   } finally {
     updates.disabled = false;
     renderText();
+  }
+});
+checkConnection.addEventListener('click', async () => {
+  checkConnection.disabled = true;
+  connectionHealth = null;
+  checkState = 'pending';
+  renderConnection();
+  connectionDialog.showModal();
+  try {
+    connectionHealth = await window.tee.checkConnection(address.value, code.value, nickname.value, follow.checked);
+    checkState = connectionHealth ? '' : 'failed';
+  } catch {
+    checkState = 'failed';
+  } finally {
+    checkConnection.disabled = false;
+    renderConnection();
   }
 });
 void window.tee.version().then(value => { version = value; renderText(); });

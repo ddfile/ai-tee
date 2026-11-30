@@ -54,3 +54,16 @@ form button { padding:6px 8px; }
 #choose-log { flex:none; }
 main > p { margin:8px 0; }
 #copy-diagnostic { padding:5px 8px; margin:0 0 7px; }
+#check-connection { margin-left:auto; flex:none; padding:6px 9px; font-size:12px; }
+#connection-check { box-sizing:border-box; width:calc(100% - 40px); max-width:420px; padding:16px; border:1px solid #444650; border-top:3px solid #ff9f38; border-radius:9px; background:#23252a; color:inherit; }
+#connection-check::backdrop { background:#101115aa; }
+#connection-title { margin:0 0 11px; font-size:17px; }
+#connection-results { margin:0; font-size:12px; }
+#connection-results div { display:grid; grid-template-columns:minmax(110px, 34%) 1fr; gap:8px; padding:6px 0; border-bottom:1px solid #3a3c45; }
+#connection-results dt { font-weight:600; }
+#connection-results dd { margin:0; color:#c6c8d0; }
+#connection-results dd[data-tone=pass] { color:#9cdaab; }
+#connection-results dd[data-tone=fail] { color:#ffaaa4; }
+#connection-note, #connection-message { font-size:12px; line-height:1.4; }
+#connection-check form { display:flex; justify-content:flex-end; margin-top:11px; }
+#close-connection { flex:none; padding:5px 10px; }

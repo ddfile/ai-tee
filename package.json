@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.6.54",
+  "version": "0.6.55",
   "private": true,
   "type": "module",
   "scripts": {
@@ -32,6 +32,7 @@
       "package.json",
       "owner-session.mjs",
       "follow-game.mjs",
+      "connection-health.mjs",
       "ai-tee.ico",
       "game-chat.mjs",
       "launcher-copy.js"

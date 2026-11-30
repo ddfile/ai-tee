@@ -25,8 +25,24 @@
 <label><span data-copy="guests">Guest nicknames</span> <small data-copy="guestHint">optional, up to 8</small><input id="guests" maxlength="264" placeholder="Exact in-game nicknames"></label>
 <div class="buttons"><button id="connect" data-copy="connect">Connect</button><button id="disconnect" data-copy="disconnect" type="button" disabled>Disconnect</button></div>
 </form>
-<p><code>AI Tee: help</code> <span data-copy="chat">in public chat</span></p><footer><button id="updates" type="button"></button><span id="update-status" role="status"></span></footer>
+<p><code>AI Tee: help</code> <span data-copy="chat">in public chat</span></p>
+<footer><button id="updates" type="button"></button><span id="update-status" role="status"></span><button id="check-connection" type="button" aria-haspopup="dialog"></button></footer>
 
 </main>
+<dialog id="connection-check" aria-labelledby="connection-title">
+  <h2 id="connection-title"></h2>
+  <div role="status" aria-live="polite">
+    <p id="connection-message"></p>
+    <dl id="connection-results" hidden>
+      <div><dt data-health-copy="target"></dt><dd data-health-field="target"></dd></div>
+      <div><dt data-health-copy="connection"></dt><dd data-health-field="connection"></dd></div>
+      <div><dt data-health-copy="access"></dt><dd data-health-field="access"></dd></div>
+      <div><dt data-health-copy="renewal"></dt><dd data-health-field="renewal"></dd></div>
+      <div><dt data-health-copy="reply"></dt><dd data-health-field="reply"></dd></div>
+    </dl>
+  </div>
+  <p id="connection-note"></p>
+  <form method="dialog"><button id="close-connection" autofocus></button></form>
+</dialog>
 <script type="module" src="renderer.js"></script>
 </html>
