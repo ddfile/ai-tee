@@ -24,10 +24,22 @@ const followGuide = {
   de: ['Gib diesen Befehl in der F1-Konsole von DDNet ein.', 'Starte DDNet neu und wähle ai-tee-ddnet.log.'],
   zh: ['在 DDNet 中按 F1，输入以下命令。', '重启 DDNet，然后选择 ai-tee-ddnet.log。'],
 };
-follow.addEventListener('change', () => { address.required = !follow.checked; });
+const followSettings = document.querySelector('#follow-settings');
+const optionalAddress = document.querySelector('#address-optional');
+function renderFollowMode() {
+  followSettings.hidden = !follow.checked;
+  optionalAddress.hidden = !follow.checked;
+  address.required = !follow.checked;
+  nickname.required = follow.checked;
+  address.placeholder = follow.checked ? {
+    en: 'Detected from the DDNet log', ru: 'Определится по журналу DDNet',
+    de: 'Wird aus dem DDNet-Log ermittelt', zh: '从 DDNet 日志自动读取',
+  }[locale] : 'hostname:8303';
+}
+follow.addEventListener('change', renderFollowMode);
 chooseLog.addEventListener('click', async () => {
   const path = await window.tee.chooseDdnetLog();
-  if (path) { logPath = path; follow.checked = true; address.required = false; renderText(); }
+  if (path) { logPath = path; follow.checked = true; renderText(); }
 });
 const diagnostic = document.querySelector('#copy-diagnostic');
 let diagnosticState = 0;
@@ -52,6 +64,7 @@ const copy = key => labels[locale][key];
 function renderText() {
   document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale;
   language.value = locale;
+  renderFollowMode();
   followText.textContent = followLabels[locale][0];
   chooseLog.textContent = logPath ? logPath.split(/[\\/]/).at(-1) : followLabels[locale][1];
   chooseLog.title = logPath;

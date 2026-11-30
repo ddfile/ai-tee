@@ -36,6 +36,15 @@ function recordAnswerFailure(active, started, phase, response, code) {
   show('online', 'Connected · DDFile is temporarily unavailable');
 }
 
+function defaultDdnetLog() {
+  return join(app.getPath('appData'), 'DDNet', 'ai-tee-ddnet.log');
+}
+
+function hasDdnetLog(path) {
+  try { return statSync(path, { throwIfNoEntry: false })?.isFile() === true; }
+  catch { return false; }
+}
+
 function endFollowing() {
   following?.unwatch?.();
   following = undefined;
@@ -772,7 +781,7 @@ async function connect(address, password, code, ownerNickname, guests) {
 const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
 app.whenReady().then(async () => {
   window = new BrowserWindow({
-    width:460,height:730,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
+    width:460,height:755,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
     webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
   });
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
@@ -784,6 +793,7 @@ app.whenReady().then(async () => {
         typeof nickname === 'string' && nickname.length <= 32 &&
         Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32)) {
       if (session || following || closing) return;
+      if (follow === true && !selectedLog && hasDdnetLog(defaultDdnetLog())) selectedLog = defaultDdnetLog();
       if (follow === true && (!selectedLog || !nickname)) {
         show('error', 'Select the DDNet log and enter your in-game name.');
         return;
@@ -797,8 +807,8 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('choose-ddnet-log', async event => {
     if (!trusted(event) || session || following) return null;
-    const defaultLog = join(app.getPath('appData'), 'DDNet', 'ai-tee-ddnet.log');
-    if (!selectedLog && statSync(defaultLog, { throwIfNoEntry: false })?.isFile()) {
+    const defaultLog = defaultDdnetLog();
+    if (!selectedLog && hasDdnetLog(defaultLog)) {
       selectedLog = defaultLog;
       return selectedLog;
     }
