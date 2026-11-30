@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
-  readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches } from './game-chat.mjs';
+  readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
+  readGameReport } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 
 let window, session, lastDiagnostic, following, selectedLog;
@@ -452,6 +453,12 @@ async function connect(address, password, code, ownerNickname, guests) {
       const authorized = active.nicks.has(name);
       if (!authorized && !availableThreads.length &&
         !(confirmsTranslation && translationDrafts.get(client_id)?.sender === name)) return;
+      const reportCommand = authorized ? readGameReport(question) : null;
+      if (reportCommand?.hint) {
+        active.lastReply = Date.now();
+        say(formatReply(reportCommand.hint)[0]);
+        return;
+      }
       const snapshot = client.SnapshotUnpacker;
       const findRecipient = target => {
         const matches = snapshot.AllObjPlayerInfo.filter(player => !player.local &&
@@ -645,7 +652,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         say(formatReply(reply)[0]);
         return;
       }
-      const report = /^(?:report|репорт|(?:неверный|неправильный)\s+ответ)(?:[.!?]*|\s*[-–—,:]\s*\S.*)$/iu.test(question);
+      const report = reportCommand?.submit === true;
       active.lastReply = now;
       const saveFailure = (phase, response, code) => {
         recordAnswerFailure(active, started, phase, response, code);

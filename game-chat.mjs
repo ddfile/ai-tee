@@ -1,5 +1,20 @@
 const limit = 124;
 
+const reportCommand = /^(report|репорт|(?:неверный|неправильный)\s+ответ)(?=$|[\s.!?,:–—-])/iu;
+
+export function readGameReport(question) {
+  const match = reportCommand.exec(question);
+  if (!match) return null;
+  const suffix = question.slice(match[0].length);
+  if (/^(?:[.!?]*|\s*[-–—,:]\s*\S.*)$/u.test(suffix)) return { submit: true };
+  if (/^\s+(?:(?:this|that|a|the)\s+)?(?:player|user)\b/iu.test(suffix)) return null;
+  return {
+    hint: /\p{Script=Cyrillic}/u.test(match[0])
+      ? '«репорт» отправит последний ответ. Добавь пояснение через «репорт - причина».'
+      : 'Use report for the last answer. To add a note, use report - reason.',
+  };
+}
+
 export function readStopwatch(question) {
   const q = question.trim().replace(/^(?:пожалуйста|please)[, ]+/iu, '').replace(/[?？.!！]+$/u, '').trim();
   if (/^(?:сколько (?:времени )?прошло|сколько натикало)$/iu.test(q)) return { action: 'status', ru: true };
