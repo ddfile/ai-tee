@@ -7,6 +7,13 @@ const strings = {
 };
 export const labels = Object.fromEntries(Object.entries(strings).map(([lang, values]) => [lang, Object.fromEntries(keys.map((key, index) => [key, values[index]]))]));
 
+export const connectionSummaryCopy = {
+ en: { game: 'DDNet connected', replyWorking: 'DDFile replying', replyNotChecked: 'DDFile replies unchecked', replyUnavailable: 'DDFile replies unavailable', renewalDelayed: 'DDFile renewal delayed' },
+ ru: { game: 'DDNet подключён', replyWorking: 'DDFile отвечает', replyNotChecked: 'Ответы DDFile не проверены', replyUnavailable: 'Ответы DDFile недоступны', renewalDelayed: 'Сбой продления DDFile' },
+ de: { game: 'DDNet verbunden', replyWorking: 'DDFile antwortet', replyNotChecked: 'DDFile-Antwort ungeprüft', replyUnavailable: 'DDFile-Antworten nicht verfügbar', renewalDelayed: 'DDFile-Verlängerung verzögert' },
+ zh: { game: 'DDNet 已连接', replyWorking: 'DDFile 可回复', replyNotChecked: 'DDFile 回复未验证', replyUnavailable: 'DDFile 暂无法回复', renewalDelayed: 'DDFile 续期延迟' },
+};
+
 export const connectionCopy = {
  en: {
   check: 'Check connection', close: 'Close', pending: 'Checking DDNet and DDFile…', failed: 'Could not complete the check.',

@@ -11,7 +11,7 @@ import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGa
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
   readGameReport } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
-import { checkDdfileConnection, connectionSnapshot, parseGameAddress } from './connection-health.mjs';
+import { checkDdfileConnection, connectionSnapshot, connectionSummary, parseGameAddress } from './connection-health.mjs';
 
 let window, session, lastDiagnostic, following, selectedLog;
 let closing = false;
@@ -20,7 +20,10 @@ const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
 const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
 
 function show(state, message) {
-  if (!window.isDestroyed()) window.webContents.send('status', {state,message, following: Boolean(following), diagnostic: state !== 'stopping' && Boolean(lastDiagnostic)});
+  if (state === 'online' && session) session.onlineMessage = message;
+  if (!window.isDestroyed()) window.webContents.send('status', { state, message,
+    summary: state === 'online' ? connectionSummary(session) : null,
+    following: Boolean(following), diagnostic: state !== 'stopping' && Boolean(lastDiagnostic) });
 }
 
 function recordAnswerFailure(active, started, phase, response, code) {
@@ -35,7 +38,7 @@ function recordAnswerFailure(active, started, phase, response, code) {
     'Last renewal result: ' + (active.renewalResult || 'none'),
   ].join('\n');
   active.ddfileUnavailable = true;
-  show('online', 'Connected · DDFile is temporarily unavailable');
+  show('online', active.onlineMessage || 'Connected');
 }
 
 function defaultDdnetLog() {
@@ -201,6 +204,7 @@ async function connect(address, password, code, ownerNickname, guests) {
     let lastRenewed = performance.now();
     const renewLease = async () => {
       if (session !== active || active.stopping || active.abort.signal.aborted) return;
+      const before = connectionSummary(active);
       let delay = 30000;
       try {
         const response = await request({ action: 'renew' });
@@ -228,6 +232,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         }
         delay = 5000;
       }
+      if (before !== connectionSummary(active) && active.online) show('online', active.onlineMessage || 'Connected');
       active.leaseTimer = setTimeout(renewLease, delay);
     };
     active.leaseTimer = setTimeout(renewLease, 30000);
@@ -707,9 +712,12 @@ async function connect(address, password, code, ownerNickname, guests) {
           say(nickname + (response.status === 429 ? ': AI Tee has reached a usage limit.' : ': AI Tee is temporarily unavailable.'));
           return;
         }
-        if (active.ddfileUnavailable) {
+        if (!report && (translation ? typeof data.translation === 'string' && data.translation.trim()
+          : typeof data.reply === 'string' && data.reply.trim() || typeof data.mapLink === 'string' && data.mapLink.trim()) &&
+          (active.ddfileUnavailable || !active.lastAnswerSucceeded)) {
           active.ddfileUnavailable = false;
-          show('online', active.ownerState ? 'Connected · following ' + ownerNickname : 'Connected');
+          active.lastAnswerSucceeded = true;
+          show('online', active.onlineMessage || 'Connected');
         }
         if (translation) {
           const { recipient, language } = translation;

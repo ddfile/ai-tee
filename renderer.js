@@ -1,4 +1,4 @@
-import { connectionCopy, labels, translateStatus } from './launcher-copy.js';
+import { connectionCopy, connectionSummaryCopy, labels, translateStatus } from './launcher-copy.js';
 
 const address = document.querySelector('#address');
 const password = document.querySelector('#password');
@@ -100,7 +100,18 @@ function renderText() {
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = copy(node.dataset.copy);
   nickname.placeholder = copy('nicknameHint');
   guests.placeholder = copy('guestNames');
-  status.textContent = message.key ? copy(message.key) : translateStatus(message.text, locale);
+  const detail = message.key ? copy(message.key) : translateStatus(message.text, locale);
+  const summary = connectionSummaryCopy[locale];
+  if (message.summary && Object.hasOwn(summary, message.summary)) {
+    const service = document.createElement('span');
+    service.dataset.service = message.summary;
+    service.textContent = summary[message.summary];
+    status.replaceChildren(summary.game + ' · ', service);
+    status.title = detail;
+  } else {
+    status.textContent = detail;
+    status.removeAttribute('title');
+  }
   diagnostic.textContent = diagnosticLabels[locale][diagnosticState];
   updates.textContent = available ? copy('download') + ' ' + available : copy('check');
   updateStatus.textContent = updateMessage ? copy(updateMessage) : version ? 'v' + version : '';
@@ -154,11 +165,11 @@ diagnostic.addEventListener('click', async () => {
   diagnosticState = await window.tee.copyDiagnostic().catch(() => false) ? 1 : 2;
   renderText();
 });
-window.tee.onStatus(({state,message,diagnostic: available,following}) => {
+window.tee.onStatus(({state,message,summary,diagnostic: available,following}) => {
   diagnostic.hidden = !available;
   diagnosticState = 0;
   const active = state === 'connecting' || state === 'online' || state === 'waiting';
-  setStatus({text:message});
+  setStatus({text:message,summary});
   status.dataset.state = state;
   address.disabled = password.disabled = code.disabled = nickname.disabled = guests.disabled = connect.disabled = active || state === 'stopping';
   follow.disabled = chooseLog.disabled = active || following || state === 'stopping';

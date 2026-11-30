@@ -5,6 +5,13 @@ export function parseGameAddress(address) {
   return match && port >= 1 && port <= 65535 ? { host: match[1], port } : null;
 }
 
+export function connectionSummary(active) {
+  if (!active?.online || active.stopping) return null;
+  if (active.ddfileUnavailable) return 'replyUnavailable';
+  if (active.renewalFailures > 0) return 'renewalDelayed';
+  return active.lastAnswerSucceeded ? 'replyWorking' : 'replyNotChecked';
+}
+
 export function connectionSnapshot({ active, following, follow, address, nickname, logReadable }) {
   const followsLog = Boolean(following || follow);
   const target = followsLog

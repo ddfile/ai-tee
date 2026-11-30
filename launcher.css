@@ -6,6 +6,9 @@ header span {color:#ff9f38;font-weight:800}
 h1 {font-size:30px;margin:1px 0}
 #status {background:#23252a;border:1px solid #373943;border-radius:7px;padding:10px 12px;margin-bottom:15px}
 #status[data-state=online] {color:#9cdaab}
+#status [data-service] {color:#c6c8d0}
+#status [data-service=replyWorking] {color:inherit}
+#status [data-service=replyUnavailable], #status [data-service=renewalDelayed] {color:#ffc18a}
 #status[data-state=error] {color:#ffaaa4}
 label {display:block;margin-bottom:13px;font-weight:600}
 input {display:block;box-sizing:border-box;width:100%;margin-top:5px;padding:9px 10px;border:1px solid #41434b;border-radius:6px;background:#202126;color:inherit;font:inherit}

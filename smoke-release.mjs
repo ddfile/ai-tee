@@ -159,7 +159,8 @@ async function setupFixture(state) {
         assert.deepEqual(input.history, []);
         assert.equal(input.dialogue, null);
       }
-      return reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue });
+      return step.status ? reply(step.status, { error: 'fixture_unavailable' })
+        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue });
     } catch (error) {
       state.errors.push(error.message);
       return reply(500, { error: 'invalid_smoke_exchange' });
@@ -226,6 +227,7 @@ async function prepareTransportCopy(endpoint, address) {
   const connectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: 'local-smoke-code', nickname }) + ')';
   const healthScript = '(' + checkConnection.toString() + ')()';
   const footerScript = '(' + checkFooter.toString() + ')()';
+  const summaryScript = 'document.querySelector("#status [data-service]")?.dataset.service || ""';
   const control = join(work, 'transport-control.json');
   const healthOutput = join(work, 'transport-health.json');
   const uiAction = `
@@ -240,9 +242,10 @@ async function prepareTransportCopy(endpoint, address) {
       commandNumber = command.number;
       const source = command.action === 'connect' ? ${JSON.stringify(connectScript)}
         : command.action === 'health' ? ${JSON.stringify(healthScript)}
-          : command.action === 'footer' ? ${JSON.stringify(footerScript)} : 'document.getElementById("disconnect").click()';
+          : command.action === 'footer' ? ${JSON.stringify(footerScript)}
+            : command.action === 'summary' ? ${JSON.stringify(summaryScript)} : 'document.getElementById("disconnect").click()';
       void window.webContents.executeJavaScript(source).then(result => {
-        if (command.action === 'health' || command.action === 'footer') writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
+        if (['health', 'footer', 'summary'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
       }).catch(error => console.error(error.message));
     }, 100);
     app.once('before-quit', () => clearInterval(drive));
@@ -251,7 +254,7 @@ async function prepareTransportCopy(endpoint, address) {
   await rm(bundle);
   const html = await readFile(join(appFolder, 'launcher.html'), 'utf8');
   return { clone, control, healthOutput, hasHealth: launcher.includes("ipcMain.handle('check-connection'"),
-    hasFooterGrid: html.includes('class="launcher-footer"') };
+    hasFooterGrid: html.includes('class="launcher-footer"'), hasSummary: launcher.includes('connectionSummary(session)') };
 }
 
 try {
@@ -282,7 +285,7 @@ try {
   await player.connect();
   await until('local DDNet player', () => playerOnline && currentMap === firstMap);
 
-  const { clone, control, healthOutput, hasHealth, hasFooterGrid } = await prepareTransportCopy(endpoint, address);
+  const { clone, control, healthOutput, hasHealth, hasFooterGrid, hasSummary } = await prepareTransportCopy(endpoint, address);
   const transport = launch(join(clone, 'AI Tee.exe'), ['--user-data-dir=' + join(work, 'transport-profile')], clone);
   const issue = async (action, number) => writeFile(control, JSON.stringify({ action, number }));
   await issue('connect', 1);
@@ -318,6 +321,17 @@ try {
     assert.ok(!option('--installer'), 'The new release is missing the connection check.');
   }
   await delay(1600);
+  async function expectSummary(expected) {
+    const number = ++commandNumber;
+    await issue('summary', number);
+    await until('connection summary ' + expected, async () => {
+      const check = await readFile(healthOutput, 'utf8').then(JSON.parse).catch(() => null);
+      if (check?.number !== number) return false;
+      assert.equal(check.result, expected);
+      return true;
+    });
+  }
+  if (hasSummary) await expectSummary('replyNotChecked');
 
   const question = 'What is the fixture record?';
   const dialogue = { kind: 'record', map: firstMap };
@@ -337,10 +351,16 @@ try {
     await delay(4800);
   }
   await exchange(question, { question, reply: 'Fixture record: 12.34.', map: firstMap, dialogue, receipt: 'fixture-public-answer' });
+  if (hasSummary) await expectSummary('replyWorking');
   await exchange('I meant this map', { question: 'I meant this map', reply: 'Fixture map correction.', previousQuestion: question,
     priorDialogue: dialogue, map: firstMap, receipt: 'fixture-corrected-answer' });
   await exchange('report - wrong time', { question: 'report - wrong time', reply: 'Answer reported.', feedbackReceipt: 'fixture-corrected-answer' });
   await exchange('When did that happen?', { question: 'When did that happen?', map: firstMap, private: true, reply: 'Fixture private reply.' }, true);
+  if (hasSummary) {
+    const outage = 'Can you check the service?';
+    await exchange(outage, { question: outage, status: 503, reply: 'AI Tee is temporarily unavailable.' });
+    await expectSummary('replyUnavailable');
+  }
 
   let authenticated = false;
   player.rcon.on('rcon_auth_status', result => { authenticated = result.AuthLevel > 0; });
@@ -350,6 +370,7 @@ try {
   await until('second DDNet map', () => currentMap === secondMap && botPresent());
   await delay(1500);
   await exchange(question, { question, reply: 'Fixture second map reply.', map: secondMap });
+  if (hasSummary) await expectSummary('replyWorking');
   await issue('disconnect', ++commandNumber);
   await until('launcher disconnect and lease release', () => state.releases === 1 && !botPresent());
   await issue('connect', ++commandNumber);
