@@ -808,10 +808,6 @@ app.whenReady().then(async () => {
   ipcMain.handle('choose-ddnet-log', async event => {
     if (!trusted(event) || session || following) return null;
     const defaultLog = defaultDdnetLog();
-    if (!selectedLog && hasDdnetLog(defaultLog)) {
-      selectedLog = defaultLog;
-      return selectedLog;
-    }
     const result = await dialog.showOpenDialog(window, {
       defaultPath: selectedLog || defaultLog,
       properties: ['openFile'], filters: [{ name: 'DDNet log', extensions: ['log', 'txt'] }],

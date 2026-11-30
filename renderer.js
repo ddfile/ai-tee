@@ -13,16 +13,16 @@ const chooseLog = document.querySelector('#choose-log');
 const followText = document.querySelector('#follow-text');
 let logPath = '';
 const followLabels = {
-  en: ['Follow me', 'Choose DDNet log'],
-  ru: ['Следовать за мной', 'Выбрать журнал DDNet'],
-  de: ['Mir folgen', 'DDNet-Log auswählen'],
-  zh: ['跟随我', '选择 DDNet 日志'],
+  en: ['Follow me', 'Browse…'],
+  ru: ['Следовать за мной', 'Обзор…'],
+  de: ['Mir folgen', 'Durchsuchen…'],
+  zh: ['跟随我', '浏览…'],
 };
 const followGuide = {
-  en: ['To create the log, enter this in DDNet’s F1 console.', 'Restart DDNet, then select ai-tee-ddnet.log.'],
-  ru: ['Чтобы создать журнал, введи команду в консоли F1 в DDNet.', 'Перезапусти DDNet и выбери ai-tee-ddnet.log.'],
-  de: ['Gib diesen Befehl in der F1-Konsole von DDNet ein.', 'Starte DDNet neu und wähle ai-tee-ddnet.log.'],
-  zh: ['在 DDNet 中按 F1，输入以下命令。', '重启 DDNet，然后选择 ai-tee-ddnet.log。'],
+  en: ['To create the log, enter this in DDNet’s F1 console.', 'Restart DDNet. For a different log folder, use Browse.'],
+  ru: ['Чтобы создать журнал, введи команду в консоли F1 в DDNet.', 'Перезапусти DDNet. Если журнал в другой папке, нажми «Обзор».'],
+  de: ['Gib diesen Befehl in der F1-Konsole von DDNet ein.', 'Starte DDNet neu. Für einen anderen Ordner nutze „Durchsuchen“.'],
+  zh: ['在 DDNet 中按 F1，输入以下命令。', '重启 DDNet。日志在其他目录时，点“浏览”。'],
 };
 const followSettings = document.querySelector('#follow-settings');
 const optionalAddress = document.querySelector('#address-optional');
@@ -66,8 +66,10 @@ function renderText() {
   language.value = locale;
   renderFollowMode();
   followText.textContent = followLabels[locale][0];
-  chooseLog.textContent = logPath ? logPath.split(/[\\/]/).at(-1) : followLabels[locale][1];
-  chooseLog.title = logPath;
+  chooseLog.textContent = followLabels[locale][1];
+  const file = document.querySelector('#log-file');
+  file.textContent = logPath || '%APPDATA%\\DDNet\\ai-tee-ddnet.log';
+  file.title = file.textContent;
   document.querySelector('#follow-help').textContent = followGuide[locale][0];
   document.querySelector('#follow-restart').textContent = followGuide[locale][1];
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = copy(node.dataset.copy);

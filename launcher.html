@@ -13,7 +13,7 @@
   <label class="follow-toggle"><input type="checkbox" id="follow" aria-controls="follow-settings"><span id="follow-text">Follow me</span></label>
   <div id="follow-settings" hidden>
     <p id="follow-guide" class="follow-guide"><span id="follow-help"></span><code>logfile ai-tee-ddnet.log; loglevel 1</code><span id="follow-restart"></span></p>
-    <button type="button" id="choose-log" aria-describedby="follow-guide">Choose DDNet log</button>
+    <div class="log-picker"><code id="log-file">%APPDATA%\DDNet\ai-tee-ddnet.log</code><button type="button" id="choose-log" aria-describedby="follow-guide">Browse…</button></div>
   </div>
 </div>
 <label><span data-copy="server">DDNet server</span> <small id="address-optional" data-copy="optional" hidden>optional</small><input id="address" placeholder="hostname:8303" maxlength="260" required></label>
