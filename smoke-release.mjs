@@ -159,6 +159,11 @@ async function setupFixture(state) {
         assert.deepEqual(input.history, []);
         assert.equal(input.dialogue, null);
       }
+      if (step.status === 503) {
+        response.writeHead(503, { 'content-type': 'text/plain', 'cf-ray': 'fixture-WAW' });
+        response.end('error code: 1102');
+        return;
+      }
       return step.status ? reply(step.status, { error: 'fixture_unavailable' })
         : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue });
     } catch (error) {
@@ -399,8 +404,14 @@ try {
   await exchange('When did that happen?', { question: 'When did that happen?', map: firstMap, private: true, reply: 'Fixture private reply.' }, true);
   if (hasSummary) {
     const outage = 'Can you check the service?';
-    await exchange(outage, { question: outage, status: 503, reply: 'AI Tee is temporarily unavailable.' });
+    await exchange(outage, { question: outage, status: 503, reply: 'DDFile is temporarily unavailable.' });
     await expectSummary('replyUnavailable');
+    await delay(4800);
+    const firstRepeat = chat.length;
+    player.game.Say('AI Tee: ' + outage);
+    await delay(5500);
+    assert.ok(!chat.slice(firstRepeat).some(row => row.author?.ClientInfo?.name === 'AI Tee'
+      && /temporarily unavailable/.test(row.message)), 'Outage retry must not spam another chat notice');
   }
 
   let authenticated = false;
