@@ -667,6 +667,16 @@ async function connect(address, password, code, ownerNickname, guests) {
         return;
       }
       const report = reportCommand?.submit === true;
+      if (!report && now < (active.answerRetryAt || 0)) return;
+      const reportOutage = () => {
+        const failedAt = Date.now();
+        active.answerRetryAt = failedAt + 10000;
+        if (failedAt - (active.lastOutageNotice || 0) < 60000) return;
+        active.lastOutageNotice = failedAt;
+        if (translation) translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
+        else say(formatReply(/\p{Script=Cyrillic}/u.test(question)
+          ? 'DDFile временно недоступен.' : 'DDFile is temporarily unavailable.')[0]);
+      };
       active.lastReply = now;
       const saveFailure = (phase, response, code) => {
         recordAnswerFailure(active, started, phase, response, code);
@@ -697,12 +707,27 @@ async function connect(address, password, code, ownerNickname, guests) {
           void stop('DDFile session expired. Reconnect with a new code.', 'error');
           return;
         }
+        if (response.status >= 500) {
+          const type = response.headers.get('content-type') || '';
+          let code = 'http_error';
+          if (type.includes('application/json')) {
+            const data = await response.json().catch(() => null);
+            if (typeof data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(data.error)) code = data.error;
+          } else if (response.status === 503 && type.includes('text/plain')) {
+            const body = await response.text().catch(() => '');
+            const match = /^error code: (\d{4})\s*$/i.exec(body);
+            if (match) code = 'cloudflare_' + match[1];
+          }
+          saveFailure('http_response', response, code);
+          reportOutage();
+          return;
+        }
         phase = 'response_json';
         const data = await response.json();
         phase = 'answer_delivery';
         if (response.status === 403 && data.error === 'ddfile_nickname_required') return;
         if (!response.ok) {
-          if (response.status >= 500 || response.status === 409) {
+          if (response.status === 409) {
             const code = typeof data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(data.error) ? data.error : 'http_error';
             saveFailure('http_response', response, code);
           }
@@ -718,6 +743,8 @@ async function connect(address, password, code, ownerNickname, guests) {
           : typeof data.reply === 'string' && data.reply.trim() || typeof data.mapLink === 'string' && data.mapLink.trim()) &&
           (active.ddfileUnavailable || !active.lastAnswerSucceeded)) {
           active.ddfileUnavailable = false;
+          active.answerRetryAt = 0;
+          active.lastOutageNotice = 0;
           active.lastAnswerSucceeded = true;
           show('online', active.onlineMessage || 'Connected');
         }
@@ -795,8 +822,7 @@ async function connect(address, password, code, ownerNickname, guests) {
               : phase === 'answer_delivery' ? 'delivery_error' : 'network_error';
           saveFailure(phase, response, reason);
           active.lastReply = Date.now();
-          say(formatReply(/\p{Script=Cyrillic}/u.test(question)
-            ? 'DDFile временно недоступен. Попробуй ещё раз.' : 'DDFile is temporarily unavailable. Please try again.')[0]);
+          reportOutage();
         }
       } finally {
         active.pending = false;
