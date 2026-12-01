@@ -198,6 +198,15 @@ export function gameWhisperLine(name, text) {
   return room > 0 ? prefix + [...content].slice(0, room).join('') : '';
 }
 
+function ddnetSkinColor(packed) {
+  const hue = (packed >>> 16) & 255;
+  const saturation = (packed >>> 8) & 255;
+  const lightness = packed & 255;
+  const byte = value => String(value).padStart(3, '0');
+  // DDNet's Tee sliders display lightness on the 50–100% scale.
+  return `Hue ${(hue * 360 / 255).toFixed(1)}° (${byte(hue)}) · Sat. ${(saturation * 100 / 255).toFixed(1)}% (${byte(saturation)}) · Lht. ${(50 + lightness * 50 / 255).toFixed(1)}% (${byte(lightness)})`;
+}
+
 export function gameServerAnswer(question, authorId, players, mapName, authorInfo) {
   const color = skinColorRequest(question);
   question = question.trim().replace(/\s+/gu, ' ')
@@ -265,12 +274,24 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
   const skin = typeof player?.skin === 'string' ? player.skin.trim() : '';
   if (!skin && !color) return local('I can’t see the current skin name on this server.', 'На этом сервере не вижу название текущего скина.', 'Ich sehe den aktuellen Skinnamen auf diesem Server nicht.', '当前服务器未显示这个皮肤名称。');
   const validColor = value => Number.isInteger(value) && value >= 0 && value <= 0xffffff;
-  const colors = player?.use_custom_color && validColor(player.color_body) && validColor(player.color_feet)
-    ? local('body ', 'тело ', 'Körper ', '身体 ') + (player.color_body >>> 0) + local(', feet ', ', ноги ', ', Füße ', '，脚 ') + (player.color_feet >>> 0)
+  const hasCustomColors = player?.use_custom_color && validColor(player.color_body) && validColor(player.color_feet);
+  const target = !own ? player?.name : '';
+  if (color && hasCustomColors) {
+    const body = ddnetSkinColor(player.color_body);
+    if (player.color_body === player.color_feet) {
+      return [target, local('Body & feet', 'Тело и ноги', 'Körper & Füße', '身体和脚'), body].filter(Boolean).join(' · ');
+    }
+    return [
+      [target, local('Body', 'Тело', 'Körper', '身体'), body].filter(Boolean).join(' · '),
+      local('Feet', 'Ноги', 'Füße', '脚') + ' · ' + ddnetSkinColor(player.color_feet),
+    ];
+  }
+  const colors = hasCustomColors
+    ? local('custom colors', 'пользовательские цвета', 'Benutzerdefinierte Farben', '自定义颜色')
     : player?.use_custom_color === 0 || player?.use_custom_color === false
       ? local('default skin colors', 'цвета скина по умолчанию', 'Standardfarben des Skins', '皮肤默认颜色')
       : local('live skin colors unavailable', 'текущие цвета скина недоступны', 'Aktuelle Skinfarben nicht verfügbar', '当前皮肤颜色不可用');
-  return [!own && player?.name, skin, colors].filter(Boolean).join(' · ');
+  return [target, skin, colors].filter(Boolean).join(' · ');
 }
 
 function splitAtWord(text, size) {
@@ -284,14 +305,16 @@ function splitAtWord(text, size) {
 
 export function gameChatLines(nickname, reply, budget = limit, page = {}) {
   page.remaining = "";
-  const text = String(reply || '')
+  const clean = value => String(value || '')
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, '$1')
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
+  const [text, next] = Array.isArray(reply) ? reply.map(clean) : [clean(reply)];
   if (!text) return [];
   const prefix = nickname + ': ';
   const size = budget - [...prefix].length;
-  const [first, rest] = splitAtWord(text, size);
+  const [first, overflow] = splitAtWord(text, size);
+  const rest = [overflow, next].filter(Boolean).join(' ');
   if (!rest) return [prefix + first];
   const continuation = '↳ ';
   const room = budget - [...continuation].length;

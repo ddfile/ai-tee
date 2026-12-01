@@ -579,7 +579,9 @@ async function connect(address, password, code, ownerNickname, guests) {
         const previous = active.conversations.get(conversationKey);
         if (previous?.name === name) delete previous.feedbackReceipt;
         active.lastReply = Date.now();
-        say(formatReply(serverAnswer)[0]);
+        const [first, second] = formatReply(serverAnswer);
+        say(first);
+        if (Array.isArray(serverAnswer)) sendSecond(second);
         return;
       }
       if (/^(?:reset|new topic|новая тема|сбрось контекст)[.!?]*$/iu.test(question)) {
