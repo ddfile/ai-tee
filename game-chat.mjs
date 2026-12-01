@@ -255,6 +255,7 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
       matches.push(...players.filter(player => player.name === candidate));
     }
   }
+  if (color?.loose && !matches.length) return null;
   if (matches.length > 1) return local('Multiple visible players have that nickname.', 'Вижу несколько игроков с таким ником.', 'Mehrere sichtbare Spieler haben diesen Namen.', '有多位可见玩家使用此昵称。');
   const player = matches[0];
   if (clan) {
