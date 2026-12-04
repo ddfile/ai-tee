@@ -190,7 +190,7 @@ document.querySelector('form').addEventListener('submit', event => {
     return;
   }
   code.value = '';
-  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked);
+  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked,locale);
 });
 disconnect.addEventListener('click', () => void window.tee.disconnect());
 

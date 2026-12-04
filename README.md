@@ -4,6 +4,21 @@ AI Tee is a Windows launcher that connects a chat assistant to a DDNet server. I
 
 Download and run the Windows x64 installer from [GitHub Releases](https://github.com/ddfile/ai-tee/releases). See the [DDFile guide](https://ddfile.tw/how-it-works#guide-ai-tee) for setup and game commands. Starting a session requires a DDFile Member access code. Use Check for updates in the launcher to install later versions. Portable builds through 0.6.6 require one installation before in-app updates are available. The installer is unsigned.
 
+## Chat commands
+
+Version 0.6.64 adds exact lookups alongside ordinary conversation. Use
+AI Tee: /cmdlist in public chat or /w "AI Tee" /cmdlist in a whisper.
+Use /help command for examples and /more for the next part of a reply.
+Command language defaults to the launcher language; /language ru, en, de or zh
+changes it for the current connection. These are addressed bot commands;
+bare slash commands are still processed by the game server.
+
+Examples: /rank Cireme anima, /teamrank Cireme anima, /rankpoints Cireme,
+/teampoints Cireme, /playtime Cireme Anima, /finishes Cireme Anima,
+/last Cireme 5. Unambiguous map searches resolve spelling to canonical names;
+distinct map identities remain separate. Statistics come from the hosted
+DDFile service and its verified public data sources.
+
 ## Build from source
 
 On Windows with Node.js 24 and npm, run:

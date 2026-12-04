@@ -152,6 +152,7 @@ async function setupFixture(state) {
       assert.ok(step, 'Unexpected forwarded question');
       assert.equal(input.question, step.question);
       if (step.map) assert.equal(input.mapName, step.map);
+      if (step.commandLanguage) assert.equal(input.commandLanguage, step.commandLanguage);
       if (step.previousQuestion) assert.equal(input.history.at(-2)?.content, step.previousQuestion);
       if (step.feedbackReceipt) assert.equal(input.feedbackReceipt, step.feedbackReceipt);
       if (step.priorDialogue) assert.deepEqual(input.dialogue, step.priorDialogue);
@@ -367,6 +368,21 @@ try {
     assert.ok(!option('--installer'), 'The new release is missing the connection check.');
   }
   await delay(1600);
+  async function localCommand(prompt, expected, whisper = false) {
+    await delay(10000);
+    const start = chat.length, queued = state.pending.length;
+    player.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
+    await until('local command ' + prompt, () => chat.slice(start).some(row =>
+      row.author?.ClientInfo?.name === 'AI Tee' && expected.test(row.message)));
+    assert.equal(state.pending.length,queued);
+    assert.equal(state.errors.length,0,state.errors.join('; '));
+  }
+  await localCommand('/language ru', /Язык команд: RU/u);
+  await localCommand('/cmdlist', /stats:.*\/rank/u);
+  await localCommand('/more', /\/language/u);
+  await localCommand('/noSuchCommand', /Неизвестная команда/u, true);
+  console.log('Packaged command language, directory pagination, /more and unknown commands passed.');
+
   async function expectSummary(expected) {
     const number = ++commandNumber;
     await issue('summary', number);
@@ -396,6 +412,9 @@ try {
     // The release client intentionally rate-limits regular answers.
     await delay(4800);
   }
+  await exchange('/rankpoints Cireme', { question:'/rankpoints Cireme', reply:'Command Rank points fixture.', commandLanguage:'ru' });
+  await exchange('/teampoints Cireme', { question:'/teampoints Cireme', reply:'Command Team points fixture.', commandLanguage:'ru' }, true);
+  await localCommand('/reset', /Контекст диалога сброшен/u, true);
   await exchange(question, { question, reply: 'Fixture record: 12.34.', map: firstMap, dialogue, receipt: 'fixture-public-answer' });
   if (hasSummary) await expectSummary('replyWorking');
   await exchange('I meant this map', { question: 'I meant this map', reply: 'Fixture map correction.', previousQuestion: question,

@@ -1,3 +1,4 @@
+import {readGameCommand,commandHelp,commandDirectory,commandError,commandText} from './game-commands.mjs';
 import { followGameLog } from './follow-game.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ import { checkDdfileConnection, connectionSnapshot, connectionSummary, parseGame
 
 let window, session, lastDiagnostic, following, selectedLog;
 let closing = false;
+let launcherLanguage = 'en';
 const here = name => fileURLToPath(new URL(name, import.meta.url));
 const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
 const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
@@ -159,6 +161,7 @@ async function connect(address, password, code, ownerNickname, guests) {
     } catch {}
   });
   const stopwatch = createGameStopwatches();
+  const commandLanguages = new Map();
   const translationDrafts = new Map();
   const translationPreferences = new Map();
   const translationThreads = new Map();
@@ -363,7 +366,10 @@ async function connect(address, password, code, ownerNickname, guests) {
         clearTimeout(active.greetingTimer);
         active.greetingTimer = undefined;
       }
-      const question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
+      let question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
+      const command = readGameCommand(question);
+      const commandPreference = commandLanguages.get(client_id);
+      let commandLanguage = commandPreference?.name === name ? commandPreference.language : launcherLanguage;
       if (!question) return;
       const stopwatchCommand = readStopwatch(question);
       const nickname = name.replace(/^\/+/, '') || 'Player';
@@ -392,18 +398,61 @@ async function connect(address, password, code, ownerNickname, guests) {
           }, 4500);
         }
       };
-      if (/^(?:\/?help|помощь|команды)(?:\s+(?:timer|owner|dnd|watch|stopwatch))?[.!?]*$/iu.test(question)) {
+      if (command && (command.error || ['help','cmdlist','about','language','reset'].includes(command.name))) {
         const now = Date.now();
         if (now - (active.lastHelpReply ?? 0) < 4500) return;
         active.lastHelpReply = now;
-        const ru = /\p{Script=Cyrillic}/u.test(question);
-        const help = /\bstopwatch[.!?]*$/i.test(question) ? 'stopwatch start · stopwatch status · stopwatch stop'
-          : /\bwatch[.!?]*$/i.test(question) ? (ru ? 'watch · watch map "Anima" · watch on DDNet · ссылка на карту Anima' : 'watch · watch map "Anima" · watch on DDNet · map link Anima')
-          : /\btimer[.!?]*$/i.test(question) ? 'timer 1 minute · timer status · cancel timer'
-          : /\b(?:dnd|owner)[.!?]*$/i.test(question) ? 'dnd on [30m] · dnd off · dnd status · /w "AI Tee" dnd summary. DDNet: /dnd 1 or /dnd 0.'
-          : ru ? 'map карта · skin скин · clan клан · players игроки · watch · stopwatch · help timer · reset · репорт · help dnd'
-          : 'map · skin · clan · players · watch · stopwatch · help timer · reset · report · help dnd';
-        say(formatReply(help)[0]);
+        let reply;
+        if (command.error) reply = commandError(command,commandLanguage);
+        else if (command.name === 'language') {
+          const language = command.args.toLowerCase();
+          if (!['en','ru','de','zh','auto'].includes(language)) reply = commandHelp('language',commandLanguage);
+          else {
+            if (commandLanguages.size >= 128) commandLanguages.delete(commandLanguages.keys().next().value);
+            if (language === 'auto') commandLanguages.delete(client_id);
+            else commandLanguages.set(client_id,{name,language});
+            commandLanguage = language === 'auto' ? launcherLanguage : language;
+            reply = commandText(commandLanguage,'Command language: ','Язык команд: ','Befehlssprache: ','指令语言：') + commandLanguage.toUpperCase();
+          }
+        } else if (command.name === 'reset') {
+          active.conversations.delete(conversationKey);
+          reply = commandText(commandLanguage,'Conversation cleared.','Контекст диалога сброшен.','Gesprächskontext gelöscht.','对话上下文已清除。');
+        } else if (command.name === 'cmdlist') reply = commandDirectory(command.args.toLowerCase(),commandLanguage);
+        else if (command.name === 'about') reply = commandText(commandLanguage,
+          'AI Tee by DDFile. DDNet, DDStats, DDRank, DDFile, Wiki and client releases. /cmdlist',
+          'AI Tee от DDFile. DDNet, DDStats, DDRank, DDFile, Wiki и релизы клиентов. /cmdlist',
+          'AI Tee von DDFile. DDNet, DDStats, DDRank, DDFile, Wiki und Client-Releases. /cmdlist',
+          'AI Tee 由 DDFile 提供。数据：DDNet、DDStats、DDRank、DDFile、Wiki 和客户端版本。/cmdlist');
+        else reply = commandHelp(command.args,commandLanguage);
+        const page = {}, [first,second] = formatReply(reply,page);
+        if (command.name !== 'reset') active.conversations.set(conversationKey,{name,history:[],dialogue:null,at:Date.now(),remaining:page.remaining});
+        if (first) say(first);
+        active.lastReply = Date.now();
+        sendSecond(second);
+        return;
+      }
+      if (command?.name === 'timer' && !readGameTimer(command.args === 'cancel' || command.args === 'stop' ? 'cancel timer' : 'timer ' + command.args) ||
+          command?.name === 'dnd' && !/^(?:(?:on(?:\s+\d{1,3}m)?)|off|status|summary)?$/iu.test(command.args)) {
+        say(formatReply(commandHelp(command.name,commandLanguage))[0]);
+        active.lastReply = Date.now();
+        return;
+      }
+      if (command?.name === 'more' && !continuesReply) {
+        say(formatReply(commandText(commandLanguage,'No further reply.','Продолжения нет.','Keine weitere Antwort.','没有更多回复。'))[0]);
+        active.lastReply = Date.now();
+        return;
+      }
+      if (command && ['timer','dnd','report'].includes(command.name)) {
+        question = command.name === 'timer' && /^(?:cancel|stop)$/iu.test(command.args) ? 'cancel timer'
+          : command.name === 'report' ? 'report' + (command.args ? ' - ' + command.args.replace(/^[-–—]\s*/u,'') : '')
+          : command.name + (command.args ? ' ' + command.args : '');
+      }
+      if (/^(?:help|помощь|команды)[.!?]*$/iu.test(question)) {
+        const page = {}, [first,second] = formatReply(commandHelp('',commandLanguage),page);
+        active.conversations.set(conversationKey,{name,history:[],dialogue:null,at:Date.now(),remaining:page.remaining});
+        if (first) say(first);
+        active.lastReply = Date.now();
+        sendSecond(second);
         return;
       }
       if (stopwatchCommand && active.nicks.has(name)) {
@@ -699,7 +748,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
             ...(translation ? { action: 'translate', language: translation.language, recipient: translation.recipient, whisper, relay: thread?.token }
-              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1 }) }),
+              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command ? {commandLanguage} : {}) }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
@@ -870,13 +919,14 @@ app.whenReady().then(async () => {
       }
     }
   });
-  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow} = {}) => {
+  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow,language} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
         typeof password === 'string' && password.length <= 128 &&
         typeof code === 'string' && /^[\w.-]{1,700}$/.test(code) &&
         typeof nickname === 'string' && nickname.length <= 32 &&
         Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32)) {
       if (session || following || closing) return;
+      launcherLanguage = /^(en|ru|de|zh)$/.test(language || '') ? language : 'en';
       if (follow === true && !selectedLog && hasDdnetLog(defaultDdnetLog())) selectedLog = defaultDdnetLog();
       if (follow === true && (!selectedLog || !nickname)) {
         show('error', 'Select the DDNet log and enter your in-game name.');
