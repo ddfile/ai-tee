@@ -9,7 +9,12 @@ export const GAME_COMMANDS = [
   row('playtime','stats','/playtime [player] [map]','DDStats playtime on a map','Плейтайм на карте из DDStats','DDStats-Spielzeit auf einer Karte','DDStats 地图游玩时长'),
   row('finishes','stats','/finishes [player] [map]','Number of finishes on a map','Число финишей на карте','Anzahl der Kartenabschlüsse','地图通关次数'),
   row('last','stats','/last [player] [1-10]','Latest available DDNet finishes','Последние доступные финиши DDNet','Letzte verfügbare DDNet-Abschlüsse','最近可查询的 DDNet 通关'),
-  row('watch','tools','/watch [map]','Replay links','Ссылки на записи','Links zu Aufnahmen','录像链接'),
+  row('cp','stats','/cp [player] [vs player] [map] [cp=1-25]','Saved DDStats splits; two players compare','Сохранённые CP из DDStats; сравнение двух игроков','Gespeicherte DDStats-Zwischenzeiten; Spielervergleich','已保存 DDStats 分段；可比较两位玩家'),
+  row('watch','maps','/watch [ddnet|ddfile] [map] [rank|team]','Replay links; viewer source is separate from project','Записи; сайт просмотра отдельно от проекта карты','Aufnahmen; Wiedergabeseite getrennt vom Kartenprojekt','录像；播放网站与地图项目分别选择'),
+  row('maps','maps','/maps [author] [category] [stars=0-5]','Filter the map catalog','Отбор карт из каталога','Kartenkatalog filtern','筛选地图目录'),
+  row('pick','maps','/pick [unfinished|together player|rematch player] [filters]','DDNet map selection using saved finishes','Подбор DDNet по сохранённым прохождениям','DDNet-Auswahl anhand gespeicherter Abschlüsse','根据已保存通关记录选择 DDNet 地图'),
+  row('next','maps','/next','Next matching maps','Следующие подходящие карты','Nächste passende Karten','下一批匹配地图'),
+  row('skip','maps','/skip','Exclude this pick, keep the conditions','Исключить вариант, сохранив условия','Diesen Vorschlag ausschließen, Filter behalten','排除此推荐并保留筛选条件'),
   row('timer','tools','/timer 5m | status | cancel','Countdown','Таймер','Countdown','倒计时'),
   row('stopwatch','tools','/stopwatch start | status | stop','Stopwatch','Секундомер','Stoppuhr','秒表'),
   row('dnd','tools','/dnd on [30m] | off | status | summary','Bot away notices; not native DDNet /dnd','Уведомления бота; не штатный /dnd','Abwesenheitshinweise; nicht DDNet /dnd','机器人离开提示；不是 DDNet /dnd'),
@@ -18,7 +23,7 @@ export const GAME_COMMANDS = [
   row('reset','chat','/reset','Clear your conversation context','Сбросить контекст диалога','Gesprächskontext zurücksetzen','清除对话上下文'),
   row('report','chat','/report [reason]','Report your last answer','Репорт на последний ответ','Letzte Antwort melden','反馈上一条回复'),
   row('about','chat','/about','About AI Tee and its sources','О боте и источниках','Über AI Tee und Datenquellen','关于 AI Tee 及数据来源'),
-  row('cmdlist','chat','/cmdlist [stats|tools|chat]','Short command directory','Краткий список команд','Kurzes Befehlsverzeichnis','简短指令目录'),
+  row('cmdlist','chat','/cmdlist [stats|maps|tools|chat]','Short command directory','Краткий список команд','Kurzes Befehlsverzeichnis','简短指令目录'),
   row('help','chat','/help [command]','Usage and examples for a command','Справка и примеры одной команды','Hilfe und Beispiele zu einem Befehl','单条指令的帮助和示例'),
 ];
 const aliases = {pt:'playtime',commands:'cmdlist'};
@@ -35,10 +40,10 @@ export function readGameCommand(question) {
   return {name,args:match[2]?.trim() || '',spec,error:spec?'':'unknown'};
 }
 export function commandDirectory(group='', lang='en') {
-  if (group && !['stats','tools','chat'].includes(group)) return commandText(lang,
-    'Groups: stats, tools, chat. /help command','Разделы: stats, tools, chat. /help команда',
-    'Gruppen: stats, tools, chat. /help Befehl','分类：stats、tools、chat。/help 指令');
-  return ['stats','tools','chat'].filter(g=>!group||g===group).map(g=>
+  if (group && !['stats','maps','tools','chat'].includes(group)) return commandText(lang,
+    'Groups: stats, maps, tools, chat. /help command','Разделы: stats, maps, tools, chat. /help команда',
+    'Gruppen: stats, maps, tools, chat. /help Befehl','分类：stats、maps、tools、chat。/help 指令');
+  return ['stats','maps','tools','chat'].filter(g=>!group||g===group).map(g=>
     g+': '+GAME_COMMANDS.filter(r=>r.group===g).map(r=>'/'+r.name).join(' · ')).join('\n')+
     '\n/help '+commandText(lang,'command','команда','Befehl','指令');
 }
@@ -53,19 +58,33 @@ export function commandHelp(name='',lang='en') {
   const spec=GAME_COMMANDS.find(r=>r.name===name);
   if (!spec) return commandText(lang,'Unknown command. /cmdlist','Неизвестная команда. /cmdlist','Unbekannter Befehl. /cmdlist','未知指令。/cmdlist');
   const sample={
-    rank:'/rank anima · /rank Cireme Anima',teamrank:'/teamrank anima · /teamrank Cireme Anima',
-    rankpoints:'/rankpoints · /rankpoints Cireme',teampoints:'/teampoints · /teampoints Cireme',
-    stats:'/stats · /stats Cireme',playtime:'/playtime · /playtime Cireme · /playtime Anima · /playtime Cireme Anima',
-    finishes:'/finishes · /finishes Cireme Anima',last:'/last · /last Cireme 5',
-    watch:'/watch · /watch Anima',timer:'/timer 5m · /timer status · /timer cancel',
+    rank:'/rank anima · /rank Player Anima',teamrank:'/teamrank anima · /teamrank Player Anima',
+    rankpoints:'/rankpoints · /rankpoints Player',teampoints:'/teampoints · /teampoints Player',
+    stats:'/stats · /stats Player',playtime:'/playtime · /playtime Player · /playtime Anima · /playtime Player Anima',
+    finishes:'/finishes · /finishes Player Anima',last:'/last · /last Player 5',
+    cp:'/cp · /cp me vs Player · /cp Player Anima cp=2-8',
+    watch:'/watch ddnet anima · /watch ddfile Anima team · /watch source=ddfile project=kog map="Map Name"',
+    maps:'/maps Starkiller solo stars=3 · /maps solo without grenade',
+    pick:'/pick solo max=3 · /pick together Player solo · /pick rematch Player · /pick by Starkiller with grenade',
+    next:'/next · /more',skip:'/skip',timer:'/timer 5m · /timer status · /timer cancel',
     stopwatch:'/stopwatch start · /stopwatch status · /stopwatch stop',dnd:'/dnd on 30m · /dnd off · /dnd summary',
     language:'/language ru · /language auto',report:'/report - wrong player',cmdlist:'/cmdlist stats',
   }[name]||'';
-  const target=['rank','teamrank','playtime','finishes'].includes(name)?commandText(lang,
+  let target=['rank','teamrank','playtime','finishes'].includes(name)?commandText(lang,
     'Default: you, current map. Player/map order may be reversed. Names with spaces work without quotes when unambiguous. Explicit: player=Name map=Anima.',
     'По умолчанию: ты и текущая карта. Ник и карту можно менять местами. Пробелы без кавычек допустимы при однозначности. Явно: player=Ник map=Anima.',
     'Standard: du, aktuelle Karte. Spieler/Karte dürfen vertauscht werden. Leerzeichen ohne Anführungszeichen bei eindeutigem Namen. Explizit: player=Name map=Anima.',
     '默认查询自己和当前地图。玩家与地图顺序可互换，名称无歧义时无需引号。也可使用 player=名字 map=Anima。'):'';
+  if(name==='cp')target=commandText(lang,
+    'Default: your saved run on the current map, not live splits. Two names compare A/B; use vs for names with spaces. cp=2-8 limits the range. map=Anima resolves ambiguity.',
+    'По умолчанию: сохранённый забег на текущей карте, не текущая попытка. Два ника — сравнение A/B; vs разделяет ники с пробелами. cp=2-8 — диапазон. map=Anima убирает неоднозначность.',
+    'Standard: gespeicherter Lauf auf der aktuellen Karte, keine Live-Zeiten. Zwei Namen vergleichen A/B; vs trennt Namen mit Leerzeichen. cp=2-8 begrenzt den Bereich. map=Anima bei Mehrdeutigkeit.',
+    '默认查询当前地图上自己的已保存跑图分段，而非当前未完成的尝试。两个昵称比较 A/B；有空格时可用 vs 分隔。cp=2-8 限定区间，map=Anima 指定地图。');
+  if(name==='watch')target=commandText(lang,
+    'ddnet selects the official viewer; ddfile selects DDFile. KoG/DDROCK select the map project. Default: current map. Rank + Team Rank on the same recording share one link per site.',
+    'ddnet — официальный просмотр, ddfile — просмотр на DDFile. KoG/DDROCK — проект карты. По умолчанию текущая карта. Общая запись Rank + Team Rank имеет одну ссылку на сайт.',
+    'ddnet wählt den offiziellen Viewer, ddfile DDFile. KoG/DDROCK wählen das Kartenprojekt. Standard: aktuelle Karte. Rank + Team Rank derselben Aufnahme teilen einen Link je Seite.',
+    'ddnet 选择官方播放器，ddfile 选择 DDFile。KoG/DDROCK 选择地图项目。默认当前地图。同一录像的 Rank + Team Rank 每个网站仅显示一个链接。');
   return [spec.usage,spec.text[lang]||spec.text.en,sample,target].filter(Boolean).join('\n');
 }
 export function commandError(command,lang='en') {

@@ -6,18 +6,28 @@ Download and run the Windows x64 installer from [GitHub Releases](https://github
 
 ## Chat commands
 
-Version 0.6.65 adds exact lookups alongside ordinary conversation. Use
+Version 0.6.66 adds exact lookups alongside ordinary conversation. Use
 AI Tee: /cmdlist in public chat or /w "AI Tee" /cmdlist in a whisper.
 Use /help command for examples and /more for the next part of a reply.
 Command language defaults to the launcher language; /language ru, en, de or zh
 changes it for the current connection. These are addressed bot commands;
 bare slash commands are still processed by the game server.
 
-Examples: /rank Cireme anima, /teamrank Cireme anima, /rankpoints Cireme,
-/teampoints Cireme, /playtime Cireme Anima, /finishes Cireme Anima,
-/last Cireme 5. Unambiguous map searches resolve spelling to canonical names;
+Examples: /rank Player anima, /teamrank Player anima, /rankpoints Player,
+/teampoints Player, /playtime Player Anima, /finishes Player Anima,
+/last Player 5. Unambiguous map searches resolve spelling to canonical names;
 distinct map identities remain separate. Statistics come from the hosted
 DDFile service and its verified public data sources.
+
+Version 0.6.66 adds saved DDStats checkpoints and comparisons (`/cp`),
+viewer selection (`/watch ddnet anima` or `/watch ddfile Anima team`),
+strict catalog filters (`/maps Starkiller solo stars=3`) and DDNet map picks
+(`/pick solo max=3`, `/pick together Player solo`, `/pick rematch Player`).
+Use `/next` for further matches or `/skip` to exclude a pick while keeping
+its conditions. `/more` first continues a long reply, then advances the list.
+Checkpoint gaps are cumulative; segment losses are reported separately.
+Missing checkpoint or completion data is never treated as zero.
+Timer, stopwatch and DND command replies use the selected language.
 
 ## Build from source
 

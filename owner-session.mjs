@@ -1,3 +1,5 @@
+import {commandText} from './game-commands.mjs';
+
 export function trackOwner(nickname, findPlayers, now = Date.now) {
   let ownerId;
   let lastSeen = now();
@@ -38,20 +40,21 @@ export function createGameDnd(now = Date.now) {
       }
     },
     clear() { entries.clear(); cooldown.clear(); },
-    command(id, name, owner, action, minutes) {
+    command(id, name, owner, action, minutes, lang='en') {
+      const tr=(en,ru,de,zh)=>commandText(lang,en,ru,de,zh);
       const saved = entries.get(id);
       const entry = saved?.name === name ? saved : undefined;
       if (action === 'on') {
         entries.set(id, { name, owner, until: minutes ? now() + minutes * 60000 : Infinity, mentions: new Map() });
-        return 'AI Tee DND on' + (minutes ? ' for ' + minutes + 'm' : '') + '. In DDNet: /dnd 1.';
+        return tr('AI Tee DND on','AI Tee DND включён','AI Tee DND an','AI Tee DND 已开启') + (minutes ? ' · '+minutes+'m' : '') + tr('. In DDNet: /dnd 1.','. В DDNet: /dnd 1.','. In DDNet: /dnd 1.','。DDNet 指令：/dnd 1。');
       }
       if (action === 'off' && entry) entry.until = 0;
       if (action === 'summary') {
         const names = [...(entry?.mentions || [])].sort((a,b) => b[1]-a[1]);
-        return names.length ? 'DND mentions: ' + names.slice(0,4).map(([sender,count]) => sender + ' (' + count + ')').join(', ')
-          + (names.length > 4 ? ' +' + (names.length - 4) : '') : 'No DND mentions recorded.';
+        return names.length ? tr('DND mentions: ','Упоминания в DND: ','DND-Erwähnungen: ','DND 期间的提及：') + names.slice(0,4).map(([sender,count]) => sender + ' (' + count + ')').join(', ')
+          + (names.length > 4 ? ' +' + (names.length - 4) : '') : tr('No DND mentions recorded.','В DND упоминаний не было.','Keine DND-Erwähnungen gespeichert.','没有 DND 提及记录。');
       }
-      return entry?.until > now() ? 'AI Tee DND on' + (Number.isFinite(entry.until) ? ' (' + Math.ceil((entry.until-now())/60000) + 'm left)' : '') + '.' : 'AI Tee DND off.';
+      return entry?.until > now() ? tr('AI Tee DND on','AI Tee DND включён','AI Tee DND an','AI Tee DND 已开启') + (Number.isFinite(entry.until) ? ' (' + Math.ceil((entry.until-now())/60000) + 'm)' : '') + '.' : tr('AI Tee DND off.','AI Tee DND выключен.','AI Tee DND aus.','AI Tee DND 已关闭。');
     },
     mention(message, sender, canReply) {
       const time = now();

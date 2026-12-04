@@ -348,8 +348,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
       const conversationKey = whisper ? 'whisper:' + client_id : client_id;
       const saved = active.conversations.get(conversationKey);
-      const watchChoice = saved?.name === name && ['game-watch','game-map-choice'].includes(saved.dialogue?.kind) &&
-        Date.now() - saved.dialogue.at < 120000 && /^(?:AI Tee:\s*)?[123][.!?]?$/iu.test(message.trim());
+      const watchChoice = saved?.name === name && ['game-watch','game-map-choice','game-command-watch'].includes(saved.dialogue?.kind) &&
+        Date.now() - saved.dialogue.at < 120000 && /^(?:AI Tee:\s*)?[1-9][.!?]?$/iu.test(message.trim());
       const continuesReply = saved?.name === name && saved.remaining && Date.now() - saved.at < 600000 &&
         /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim());
       const confirmsTranslation = whisper && /^send[.!]?$/iu.test(message.trim());
@@ -432,13 +432,16 @@ async function connect(address, password, code, ownerNickname, guests) {
         sendSecond(second);
         return;
       }
-      if (command?.name === 'timer' && !readGameTimer(command.args === 'cancel' || command.args === 'stop' ? 'cancel timer' : 'timer ' + command.args) ||
+      if (command?.name === 'timer' && !readGameTimer(/^(?:cancel|stop)$/iu.test(command.args) ? 'cancel timer' : 'timer ' + command.args) ||
+          command?.name === 'stopwatch' && !stopwatchCommand ||
           command?.name === 'dnd' && !/^(?:(?:on(?:\s+\d{1,3}m)?)|off|status|summary)?$/iu.test(command.args)) {
         say(formatReply(commandHelp(command.name,commandLanguage))[0]);
         active.lastReply = Date.now();
         return;
       }
-      if (command?.name === 'more' && !continuesReply) {
+      const listContinuation = saved?.name === name && saved.dialogue?.kind === 'game-command-list' &&
+        Date.now() - saved.dialogue.at < 600000 && saved.dialogue.hasMore;
+      if (command?.name === 'more' && !continuesReply && !listContinuation) {
         say(formatReply(commandText(commandLanguage,'No further reply.','Продолжения нет.','Keine weitere Antwort.','没有更多回复。'))[0]);
         active.lastReply = Date.now();
         return;
@@ -462,7 +465,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         const now = performance.now();
         if (now - (active.stopwatchCommands.get(client_id) ?? -Infinity) < 300) return;
         active.stopwatchCommands.set(client_id, now);
-        say(formatReply(stopwatch(client_id, name, stopwatchCommand))[0]);
+        say(formatReply(stopwatch(client_id, name, {...stopwatchCommand,...(command?.name==='stopwatch'?{lang:commandLanguage}:{})}))[0]);
         return;
       }
       if (!ready) {
@@ -497,14 +500,14 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (dndCommand) {
         active.lastReply = Date.now();
         if (!isOwner && !active.memberNicks.has(name)) {
-          say(nickname + ': DND is available to DDFile participants and the session owner.');
+          say(formatReply(commandText(commandLanguage,'DND is available to DDFile participants and the session owner.','DND доступен участникам DDFile и владельцу сессии.','DND ist für DDFile-Mitglieder und den Sitzungsinhaber verfügbar.','DND 仅供 DDFile 成员和会话所有者使用。'))[0]);
           return;
         }
         const action = dndCommand[1]?.toLowerCase() || 'status';
         const minutes = Number(dndCommand[2]);
-        const reply = action === 'summary' && !whisper ? 'Use /w "AI Tee" dnd summary for a private reply.'
-          : dndCommand[2] && (action !== 'on' || minutes < 1 || minutes > 240) ? 'Use dnd on 1m to dnd on 240m.'
-          : dnd.command(client_id, name, isOwner, action, minutes);
+        const reply = action === 'summary' && !whisper ? commandText(commandLanguage,'Private summary: /w "AI Tee" /dnd summary','Личная сводка: /w "AI Tee" /dnd summary','Private Übersicht: /w "AI Tee" /dnd summary','私聊汇总：/w "AI Tee" /dnd summary')
+          : dndCommand[2] && (action !== 'on' || minutes < 1 || minutes > 240) ? commandHelp('dnd',commandLanguage)
+          : dnd.command(client_id, name, isOwner, action, minutes,command?.name==='dnd'?commandLanguage:'en');
         say(formatReply(reply)[0]);
         return;
       }
@@ -644,7 +647,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       const timer = readGameTimer(question);
       if (timer) {
         active.lastReply = Date.now();
-        const russian = timer.language === 'ru';
+        const timerLanguage = command?.name==='timer'?commandLanguage:timer.language;
+        const timerCopy=(en,ru,de,zh)=>commandText(timerLanguage,en,ru,de,zh);
         const key = conversationKey;
         let previous = active.playerTimers.get(key);
         if (previous && previous.name !== name) {
@@ -653,22 +657,21 @@ async function connect(address, password, code, ownerNickname, guests) {
           previous = undefined;
         }
         if (timer.action) {
-          const reply = (ru, en) => say(nickname + ': ' + (russian ? ru : en));
-          if (!previous) reply('нет активного таймера.', 'no active timer.');
+          const reply = (en,ru,de,zh) => say(formatReply(timerCopy(en,ru,de,zh))[0]);
+          if (!previous) reply('No active timer.','Нет активного таймера.','Kein Timer läuft.','没有正在运行的计时器。');
           else if (timer.action === 'cancel') {
             clearTimeout(previous.handle);
             active.playerTimers.delete(key);
-            reply('таймер отменён.', 'timer canceled.');
+            reply('Timer canceled.','Таймер отменён.','Timer abgebrochen.','计时器已取消。');
           } else {
             const seconds = Math.max(0, Math.ceil((previous.endsAt - Date.now()) / 1000));
             const remaining = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-            reply('осталось ' + remaining + '.', remaining + ' left.');
+            reply(remaining+' left.','Осталось '+remaining+'.','Noch '+remaining+'.','剩余 '+remaining+'。');
           }
           return;
         }
         if (timer.seconds < 1 || timer.seconds > 3600 || (!previous && active.playerTimers.size >= 8)) {
-          say(nickname + (russian ? ': таймер от 1 с до 60 мин, до 8 таймеров на сервер.' :
-            ': timers run from 1 s to 60 min, up to 8 active timers.'));
+          say(formatReply(timerCopy('Timers: 1 s–60 min; up to 8 active.','Таймер: 1 с–60 мин; до 8 активных.','Timer: 1 s–60 min; bis zu 8 aktiv.','计时器：1 秒至 60 分钟；最多同时 8 个。'))[0]);
           return;
         }
         clearTimeout(previous?.handle);
@@ -688,11 +691,11 @@ async function connect(address, password, code, ownerNickname, guests) {
           }
           active.playerTimers.delete(key);
           active.lastReply = Date.now();
-          say(nickname + (russian ? ': время вышло!' : ': time is up!'));
+          say(formatReply(timerCopy('Time is up!','Время вышло!','Zeit abgelaufen!','时间到！'))[0]);
         };
         running.handle = setTimeout(notify, timer.seconds * 1000);
         active.playerTimers.set(key, running);
-        say(nickname + (russian ? ': таймер запущен.' : ': timer started.'));
+        say(formatReply(timerCopy('Timer started.','Таймер запущен.','Timer gestartet.','计时器已启动。'))[0]);
         return;
       }
       const now = Date.now();
@@ -749,7 +752,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
             ...(translation ? { action: 'translate', language: translation.language, recipient: translation.recipient, whisper, relay: thread?.token }
-              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command ? {commandLanguage} : {}) }) }),
+              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command||watchChoice ? {commandLanguage} : {}) }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;
@@ -853,6 +856,9 @@ async function connect(address, password, code, ownerNickname, guests) {
             }
             return;
           }
+          say(formatReply(commandText(commandLanguage,'Replay link is too long for game chat. Search the map on '+new URL(data.mapLink).hostname+'.','Ссылка не помещается в игровой чат. Найди карту на '+new URL(data.mapLink).hostname+'.','Der Link ist für den Spielchat zu lang. Suche die Karte auf '+new URL(data.mapLink).hostname+'.','链接超出游戏聊天长度限制。请在 '+new URL(data.mapLink).hostname+' 搜索该地图。'))[0]);
+          active.lastReply = Date.now();
+          return;
         }
         const page = {};
         const [first, second] = formatReply(data.reply, page);

@@ -166,7 +166,7 @@ async function setupFixture(state) {
         return;
       }
       return step.status ? reply(step.status, { error: 'fixture_unavailable' })
-        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue });
+        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink, mapLinkRetry:step.mapLinkRetry });
     } catch (error) {
       state.errors.push(error.message);
       return reply(500, { error: 'invalid_smoke_exchange' });
@@ -382,6 +382,9 @@ try {
   await localCommand('/help playtime', /Плейтайм/u);
   await localCommand('/more', /Явно:/u);
   await localCommand('/noSuchCommand', /Неизвестная команда/u, true);
+  await localCommand('/timer 20s', /Таймер запущен/u, true);
+  await localCommand('/timer cancel', /Таймер отменён/u, true);
+  await localCommand('/stopwatch start', /Секундомер запущен/u, true);
   console.log('Packaged command language, directory pagination, /more and unknown commands passed.');
 
   async function expectSummary(expected) {
@@ -415,6 +418,13 @@ try {
   }
   await exchange('/rankpoints Cireme', { question:'/rankpoints Cireme', reply:'Command Rank points fixture.', commandLanguage:'ru' });
   await exchange('/teampoints Cireme', { question:'/teampoints Cireme', reply:'Command Team points fixture.', commandLanguage:'ru' }, true);
+  await exchange('/cp me vs Player cp=1-3', { question:'/cp me vs Player cp=1-3', reply:'Saved CP fixture.', commandLanguage:'ru' });
+  const listDialogue={kind:'game-command-list',actor:nickname,command:'maps',args:'Starkiller solo',offset:0,excluded:[],shown:'',hasMore:true,at:Date.now()};
+  await exchange('/maps Starkiller solo', { question:'/maps Starkiller solo', reply:'Map list fixture.', dialogue:listDialogue, commandLanguage:'ru' });
+  await exchange('/more', { question:'/more', reply:'Next maps fixture.', priorDialogue:listDialogue, commandLanguage:'ru' });
+  const watchDialogue={kind:'game-command-watch',actor:nickname,args:'ddnet anima',map:'Anima',choices:['a'.repeat(64),'b'.repeat(64)],at:Date.now()};
+  await exchange('/watch ddnet anima', { question:'/watch ddnet anima', reply:'Watch menu fixture.', dialogue:watchDialogue, commandLanguage:'ru' });
+  await exchange('2', { question:'2', reply:'https://ddnet.org/watch/?uuid=11111111-1111-4111-8111-111111111111', mapLink:'https://ddnet.org/watch/?uuid=11111111-1111-4111-8111-111111111111', priorDialogue:watchDialogue, commandLanguage:'ru' });
   await localCommand('/reset', /Контекст диалога сброшен/u, true);
   await exchange(question, { question, reply: 'Fixture record: 12.34.', map: firstMap, dialogue, receipt: 'fixture-public-answer' });
   if (hasSummary) await expectSummary('replyWorking');

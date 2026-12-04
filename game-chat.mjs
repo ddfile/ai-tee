@@ -1,4 +1,5 @@
 import { skinColorRequest } from './game-skin-color-intent.mjs';
+import {commandText} from './game-commands.mjs';
 
 const limit = 124;
 
@@ -32,20 +33,21 @@ export function readStopwatch(question) {
 
 export function createGameStopwatches(now = () => performance.now()) {
   const entries = new Map();
-  const command = (id, nickname, { action, ru }) => {
+  const command = (id, nickname, { action, ru, lang }) => {
+    const tr=(en,ruText,de,zh)=>commandText(lang||(ru?'ru':'en'),en,ruText,de,zh);
     const entry = entries.get(id);
     const active = entry?.nickname === nickname ? entry : null;
     if (action === 'start') {
-      if (active) return ru ? 'Секундомер уже запущен.' : 'Stopwatch is already running.';
+      if (active) return tr('Stopwatch is already running.','Секундомер уже запущен.','Stoppuhr läuft bereits.','秒表已在运行。');
       entries.set(id, { nickname, startedAt: now() });
-      return ru ? 'Секундомер запущен.' : 'Stopwatch started.';
+      return tr('Stopwatch started.','Секундомер запущен.','Stoppuhr gestartet.','秒表已启动。');
     }
-    if (!active) return ru ? 'Секундомер не запущен.' : 'No stopwatch running.';
+    if (!active) return tr('No stopwatch running.','Секундомер не запущен.','Keine Stoppuhr läuft.','秒表尚未启动。');
     const seconds = Math.floor(Math.max(0, now() - active.startedAt) / 1000);
     const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
       .map(value => String(value).padStart(2, '0')).join(':');
     if (action === 'stop') entries.delete(id);
-    return (ru ? 'Прошло ' : 'Elapsed ') + time + '.';
+    return tr('Elapsed ','Прошло ','Vergangen: ','已过时间：') + time + '.';
   };
   command.prune = players => {
     for (const [id, entry] of entries) if (players.get(id) !== entry.nickname) entries.delete(id);
