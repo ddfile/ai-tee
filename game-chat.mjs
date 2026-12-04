@@ -1,5 +1,6 @@
 import { skinColorRequest } from './game-skin-color-intent.mjs';
 import {commandText} from './game-commands.mjs';
+import {readSkinArguments} from './game-skin-command.mjs';
 
 const limit = 124;
 
@@ -269,31 +270,50 @@ export function gameServerAnswer(question, authorId, players, mapName, authorInf
   if (color?.loose && !matches.length) return null;
   if (matches.length > 1) return local('Multiple visible players have that nickname.', 'Вижу несколько игроков с таким ником.', 'Mehrere sichtbare Spieler haben diesen Namen.', '有多位可见玩家使用此昵称。');
   const player = matches[0];
+  if(color&&!player)return local('That player is not visible on this server.','Не вижу этого игрока на текущем сервере.','Dieser Spieler ist auf diesem Server nicht sichtbar.','当前服务器看不到该玩家。');
   if (clan) {
     if (typeof player?.clan !== 'string') return local('I cannot see clan data for that player.', 'Не вижу данные клана этого игрока.', 'Der Clan dieses Spielers ist nicht sichtbar.', '看不到该玩家的战队信息。');
     return player.name + local(' · clan: ', ' · клан: ', ' · Clan: ', ' · 战队：') + (player.clan || local('none', 'не указан', 'keiner', '无'));
   }
+  return snapshotSkinAnswer(player,{colors:Boolean(color),own,copy:local});
+}
+
+export function snapshotSkinAnswer(player,{colors=false,own=false,copy}) {
   const skin = typeof player?.skin === 'string' ? player.skin.trim() : '';
-  if (!skin && !color) return local('I can’t see the current skin name on this server.', 'На этом сервере не вижу название текущего скина.', 'Ich sehe den aktuellen Skinnamen auf diesem Server nicht.', '当前服务器未显示这个皮肤名称。');
+  if (!skin && !colors) return copy('I can’t see the current skin name on this server.', 'На этом сервере не вижу название текущего скина.', 'Ich sehe den aktuellen Skinnamen auf diesem Server nicht.', '当前服务器未显示这个皮肤名称。');
   const validColor = value => Number.isInteger(value) && value >= 0 && value <= 0xffffff;
-  const hasCustomColors = player?.use_custom_color && validColor(player.color_body) && validColor(player.color_feet);
+  const custom = player?.use_custom_color===1||player?.use_custom_color===true;
   const target = !own ? player?.name : '';
-  if (color && hasCustomColors) {
-    const body = ddnetSkinColor(player.color_body);
-    if (player.color_body === player.color_feet) {
-      return [target, local('Body & feet', 'Тело и ноги', 'Körper & Füße', '身体和脚'), body].filter(Boolean).join(' · ');
+  if (colors && custom) {
+    const body=validColor(player.color_body)?ddnetSkinColor(player.color_body):copy('unavailable','недоступны','nicht verfügbar','不可用');
+    const feet=validColor(player.color_feet)?ddnetSkinColor(player.color_feet):copy('unavailable','недоступны','nicht verfügbar','不可用');
+    if (validColor(player.color_body)&&player.color_body === player.color_feet) {
+      return [target, copy('Body & feet', 'Тело и ноги', 'Körper & Füße', '身体和脚'), body].filter(Boolean).join(' · ');
     }
     return [
-      [target, local('Body', 'Тело', 'Körper', '身体'), body].filter(Boolean).join(' · '),
-      local('Feet', 'Ноги', 'Füße', '脚') + ' · ' + ddnetSkinColor(player.color_feet),
+      [target, copy('Body', 'Тело', 'Körper', '身体'), body].filter(Boolean).join(' · '),
+      copy('Feet', 'Ноги', 'Füße', '脚') + ' · ' + feet,
     ];
   }
-  const colors = hasCustomColors
-    ? local('custom colors', 'пользовательские цвета', 'Benutzerdefinierte Farben', '自定义颜色')
+  const status = custom
+    ? copy('custom colors', 'пользовательские цвета', 'Benutzerdefinierte Farben', '自定义颜色')
     : player?.use_custom_color === 0 || player?.use_custom_color === false
-      ? local('default skin colors', 'цвета скина по умолчанию', 'Standardfarben des Skins', '皮肤默认颜色')
-      : local('live skin colors unavailable', 'текущие цвета скина недоступны', 'Aktuelle Skinfarben nicht verfügbar', '当前皮肤颜色不可用');
-  return [target, skin, colors].filter(Boolean).join(' · ');
+      ? copy('default skin colors', 'цвета скина по умолчанию', 'Standardfarben des Skins', '皮肤默认颜色')
+      : copy('live skin colors unavailable', 'текущие цвета скина недоступны', 'Aktuelle Skinfarben nicht verfügbar', '当前皮肤颜色不可用');
+  return [target, skin, status].filter(Boolean).join(' · ');
+}
+
+export function localSkinCommand(command,authorId,players,authorInfo,lang='en') {
+  if(!command||!['skin','colors'].includes(command.name))return null;
+  const copy=(en,ru,de,zh)=>commandText(lang,en,ru,de,zh);
+  let request;
+  try{request=readSkinArguments(command.args,{colors:command.name==='colors'});}catch{return {reply:copy('Invalid skin command. /help skin','Ошибка в команде. /help skin','Ungültiger Skin-Befehl. /help skin','皮肤指令格式有误。/help skin')};}
+  if(!['colors','appearance','auto'].includes(request.mode))return {lookup:request};
+  const own=!request.query;
+  const matches=own&&authorInfo?.id===authorId?[authorInfo]:players.filter(p=>own?p.id===authorId:p.name===request.query);
+  if(request.mode==='auto'&&!matches.length)return {lookup:request};
+  if(matches.length!==1)return {reply:matches.length>1?copy('Several players have that exact nickname.','Несколько игроков с таким точным ником.','Mehrere Spieler haben diesen exakten Namen.','有多位玩家使用此确切昵称。'):copy('That player is not visible on this server.','Не вижу этого игрока на текущем сервере.','Dieser Spieler ist auf diesem Server nicht sichtbar.','当前服务器看不到该玩家。')};
+  return {reply:snapshotSkinAnswer(matches[0],{colors:request.mode==='colors',own,copy})};
 }
 
 function splitAtWord(text, size) {

@@ -10,6 +10,8 @@ export const GAME_COMMANDS = [
   row('finishes','stats','/finishes [player] [map]','Number of finishes on a map','Число финишей на карте','Anzahl der Kartenabschlüsse','地图通关次数'),
   row('last','stats','/last [player] [1-10]','Latest available DDNet finishes','Последние доступные финиши DDNet','Letzte verfügbare DDNet-Abschlüsse','最近可查询的 DDNet 通关'),
   row('cp','stats','/cp [player] [vs player] [map] [cp=1-25]','Saved DDStats splits; two players compare','Сохранённые CP из DDStats; сравнение двух игроков','Gespeicherte DDStats-Zwischenzeiten; Spielervergleich','已保存 DDStats 分段；可比较两位玩家'),
+  row('skin','skins','/skin [player|name|description|by author]','Current skin or catalog search','Текущий скин или поиск по каталогу','Aktueller Skin oder Katalogsuche','当前皮肤或目录搜索'),
+  row('colors','skins','/colors [player]','Live body and feet color sliders','Текущие цвета тела и ног','Aktuelle Körper- und Fußfarben','当前身体和脚的颜色滑块值'),
   row('watch','maps','/watch [ddnet|ddfile] [map] [rank|team]','Replay links; viewer source is separate from project','Записи; сайт просмотра отдельно от проекта карты','Aufnahmen; Wiedergabeseite getrennt vom Kartenprojekt','录像；播放网站与地图项目分别选择'),
   row('maps','maps','/maps [author] [category] [stars=0-5]','Filter the map catalog','Отбор карт из каталога','Kartenkatalog filtern','筛选地图目录'),
   row('pick','maps','/pick [unfinished|together player|rematch player] [filters]','DDNet map selection using saved finishes','Подбор DDNet по сохранённым прохождениям','DDNet-Auswahl anhand gespeicherter Abschlüsse','根据已保存通关记录选择 DDNet 地图'),
@@ -23,7 +25,7 @@ export const GAME_COMMANDS = [
   row('reset','chat','/reset','Clear your conversation context','Сбросить контекст диалога','Gesprächskontext zurücksetzen','清除对话上下文'),
   row('report','chat','/report [reason]','Report your last answer','Репорт на последний ответ','Letzte Antwort melden','反馈上一条回复'),
   row('about','chat','/about','About AI Tee and its sources','О боте и источниках','Über AI Tee und Datenquellen','关于 AI Tee 及数据来源'),
-  row('cmdlist','chat','/cmdlist [stats|maps|tools|chat]','Short command directory','Краткий список команд','Kurzes Befehlsverzeichnis','简短指令目录'),
+  row('cmdlist','chat','/cmdlist [stats|maps|skins|tools|chat]','Short command directory','Краткий список команд','Kurzes Befehlsverzeichnis','简短指令目录'),
   row('help','chat','/help [command]','Usage and examples for a command','Справка и примеры одной команды','Hilfe und Beispiele zu einem Befehl','单条指令的帮助和示例'),
 ];
 const aliases = {pt:'playtime',commands:'cmdlist'};
@@ -40,10 +42,10 @@ export function readGameCommand(question) {
   return {name,args:match[2]?.trim() || '',spec,error:spec?'':'unknown'};
 }
 export function commandDirectory(group='', lang='en') {
-  if (group && !['stats','maps','tools','chat'].includes(group)) return commandText(lang,
-    'Groups: stats, maps, tools, chat. /help command','Разделы: stats, maps, tools, chat. /help команда',
-    'Gruppen: stats, maps, tools, chat. /help Befehl','分类：stats、maps、tools、chat。/help 指令');
-  return ['stats','maps','tools','chat'].filter(g=>!group||g===group).map(g=>
+  if (group && !['stats','maps','skins','tools','chat'].includes(group)) return commandText(lang,
+    'Groups: stats, maps, skins, tools, chat. /help command','Разделы: stats, maps, skins, tools, chat. /help команда',
+    'Gruppen: stats, maps, skins, tools, chat. /help Befehl','分类：stats、maps、skins、tools、chat。/help 指令');
+  return ['stats','maps','skins','tools','chat'].filter(g=>!group||g===group).map(g=>
     g+': '+GAME_COMMANDS.filter(r=>r.group===g).map(r=>'/'+r.name).join(' · ')).join('\n')+
     '\n/help '+commandText(lang,'command','команда','Befehl','指令');
 }
@@ -63,6 +65,8 @@ export function commandHelp(name='',lang='en') {
     stats:'/stats · /stats Player',playtime:'/playtime · /playtime Player · /playtime Anima · /playtime Player Anima',
     finishes:'/finishes · /finishes Player Anima',last:'/last · /last Player 5',
     cp:'/cp · /cp me vs Player · /cp Player Anima cp=2-8',
+    skin:'/skin · /skin Player · /skin nanami · /skin by +KZ · /skin find witch · /skin colors Player',
+    colors:'/colors · /colors Player',
     watch:'/watch ddnet anima · /watch ddfile Anima team · /watch source=ddfile project=kog map="Map Name"',
     maps:'/maps Starkiller solo stars=3 · /maps solo without grenade',
     pick:'/pick solo max=3 · /pick together Player solo · /pick rematch Player · /pick by Starkiller with grenade',
@@ -85,6 +89,11 @@ export function commandHelp(name='',lang='en') {
     'ddnet — официальный просмотр, ddfile — просмотр на DDFile. KoG/DDROCK — проект карты. По умолчанию текущая карта. Общая запись Rank + Team Rank имеет одну ссылку на сайт.',
     'ddnet wählt den offiziellen Viewer, ddfile DDFile. KoG/DDROCK wählen das Kartenprojekt. Standard: aktuelle Karte. Rank + Team Rank derselben Aufnahme teilen einen Link je Seite.',
     'ddnet 选择官方播放器，ddfile 选择 DDFile。KoG/DDROCK 选择地图项目。默认当前地图。同一录像的 Rank + Team Rank 每个网站仅显示一个链接。');
+  if(name==='skin'||name==='colors')target=commandText(lang,
+    'Default: yourself. An exact visible nickname selects that player; name/find forces catalog search. Colors come from this server, independently of the skin catalog. Default texture colors have no custom slider code. /next pages search results; reply with a number for a link.',
+    'По умолчанию — ты. Точный ник на сервере выбирает игрока; name/find включает поиск по каталогу. Цвета читаются с сервера независимо от каталога скинов. У исходных цветов текстуры нет пользовательского кода ползунков. /next — другие результаты; номер — ссылка.',
+    'Standard: du selbst. Ein exakter sichtbarer Name wählt den Spieler; name/find erzwingt Katalogsuche. Farben kommen vom Server, unabhängig vom Skinkatalog. Originaltexturfarben haben keinen benutzerdefinierten Schiebereglercode. /next für weitere Treffer; Zahl für einen Link.',
+    '默认查询自己。确切可见昵称选择该玩家；name/find 强制搜索目录。颜色直接读取服务器，与皮肤目录无关。原始纹理颜色没有自定义滑块代码。/next 翻页，回复编号获取链接。');
   return [spec.usage,spec.text[lang]||spec.text.en,sample,target].filter(Boolean).join('\n');
 }
 export function commandError(command,lang='en') {

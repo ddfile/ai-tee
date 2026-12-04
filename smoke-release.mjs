@@ -31,6 +31,7 @@ const work = await mkdtemp(join(tmpdir(), 'ai-tee-smoke-'));
 const children = [];
 const chat = [];
 let player;
+let colorTarget;
 let fixture;
 
 function launch(file, parameters, directory) {
@@ -166,7 +167,7 @@ async function setupFixture(state) {
         return;
       }
       return step.status ? reply(step.status, { error: 'fixture_unavailable' })
-        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink, mapLinkRetry:step.mapLinkRetry });
+        : reply(200, { reply: step.reply, feedbackReceipt: step.receipt, dialogue: step.dialogue, mapLink:step.mapLink, mapLinkRetry:step.mapLinkRetry,skinLink:step.skinLink });
     } catch (error) {
       state.errors.push(error.message);
       return reply(500, { error: 'invalid_smoke_exchange' });
@@ -329,6 +330,10 @@ try {
   player.on('message', message => chat.push(message));
   await player.connect();
   await until('local DDNet player', () => playerOnline && currentMap === firstMap);
+  const colorIdentity={name:'ColorTarget',clan:'',skin:'unlisted_colors_68',country:-1,use_custom_color:1,color_body:1572863,color_feet:0xff807f};
+  colorTarget=new Client(loopback,port,colorIdentity.name,{identity:colorIdentity});
+  let colorOnline=false;colorTarget.on('connected',()=>{colorOnline=true;});
+  await colorTarget.connect();await until('unknown-skin color target',()=>colorOnline);
 
   const { clone, control, healthOutput, hasHealth, hasFooterGrid, hasSummary } = await prepareTransportCopy(endpoint, address);
   const transport = launch(join(clone, 'AI Tee.exe'), [
@@ -376,6 +381,7 @@ try {
       (whisper ? row.team === 3 : row.author?.ClientInfo?.name === 'AI Tee') && expected.test(row.message)));
     assert.equal(state.pending.length,queued);
     assert.equal(state.errors.length,0,state.errors.join('; '));
+    return start;
   }
   await localCommand('/language ru', /Язык команд: RU/u);
   await localCommand('/cmdlist', /stats:.*\/rank/u);
@@ -385,6 +391,12 @@ try {
   await localCommand('/timer 20s', /Таймер запущен/u, true);
   await localCommand('/timer cancel', /Таймер отменён/u, true);
   await localCommand('/stopwatch start', /Секундомер запущен/u, true);
+  await localCommand('/skin ColorTarget', /unlisted_colors_68.*пользовательские цвета/u);
+  const colorStart=await localCommand('/skin colors ColorTarget', /Тело.*Hue 32\.5° \(023\)/u,true);
+  await until('private feet color',()=>chat.slice(colorStart).some(row=>row.team===3&&/Ноги.*Hue 360\.0° \(255\)/u.test(row.message)));
+  assert.ok(!chat.slice(colorStart).some(row=>row.team===0&&/Hue 32\.5|Hue 360\.0/u.test(row.message)));
+  colorTarget.game.ChangePlayerInfo({...colorIdentity,use_custom_color:0});
+  await localCommand('/colors ColorTarget', /цвета скина по умолчанию/u);
   console.log('Packaged command language, directory pagination, /more and unknown commands passed.');
 
   async function expectSummary(expected) {
@@ -425,6 +437,9 @@ try {
   const watchDialogue={kind:'game-command-watch',actor:nickname,args:'ddnet anima',map:'Anima',choices:['a'.repeat(64),'b'.repeat(64)],at:Date.now()};
   await exchange('/watch ddnet anima', { question:'/watch ddnet anima', reply:'Watch menu fixture.', dialogue:watchDialogue, commandLanguage:'ru' });
   await exchange('2', { question:'2', reply:'https://ddnet.org/watch/?uuid=11111111-1111-4111-8111-111111111111', mapLink:'https://ddnet.org/watch/?uuid=11111111-1111-4111-8111-111111111111', priorDialogue:watchDialogue, commandLanguage:'ru' });
+  const skinDialogue={kind:'game-command-skin',actor:nickname,args:'by +KZ',offset:0,excluded:[],shown:['skin:'+'a'.repeat(64)],hasMore:false,at:Date.now()};
+  await exchange('/skin by +KZ', { question:'/skin by +KZ', reply:'Skin author fixture.',dialogue:skinDialogue,commandLanguage:'ru' },true);
+  await exchange('/skin 1', {question:'/skin 1',reply:'https://ddnet.org/skins/skin/default.png',skinLink:'https://ddnet.org/skins/skin/default.png',priorDialogue:skinDialogue,commandLanguage:'ru'},true);
   await localCommand('/reset', /Контекст диалога сброшен/u, true);
   await exchange(question, { question, reply: 'Fixture record: 12.34.', map: firstMap, dialogue, receipt: 'fixture-public-answer' });
   if (hasSummary) await expectSummary('replyWorking');
@@ -465,6 +480,7 @@ try {
   for (const row of chat.slice(-16)) console.error('DDNet chat', row.team, row.author?.ClientInfo?.name || 'server', row.message);
   throw error;
 } finally {
+  if (colorTarget) await colorTarget.Disconnect().catch(() => {});
   if (player) await player.Disconnect().catch(() => {});
   for (const state of children.reverse()) await stopProcess(state);
   if (fixture) await new Promise(complete => fixture.close(complete));

@@ -29,6 +29,17 @@ Checkpoint gaps are cumulative; segment losses are reported separately.
 Missing checkpoint or completion data is never treated as zero.
 Timer, stopwatch and DND command replies use the selected language.
 
+Version 0.6.68 adds current-server `/skin` and `/colors` lookups, including
+other visible players and skins absent from the catalog. `/skin colors Player`
+also reads body/feet sliders. Default texture colors are distinguished from
+custom tint values; missing components are reported independently.
+
+Catalog examples: `/skin nanami`, `/skin by +KZ`, `/skin find red dragon`.
+An exact visible nickname selects that player; `name` or `find` forces catalog
+search. `/next` and `/more` page results; a result number returns a source link.
+`/skip 2` rejects one candidate while preserving the search. Catalog colors are
+search hints; current player colors come directly from the server snapshot.
+
 ## Build from source
 
 On Windows with Node.js 24 and npm, run:

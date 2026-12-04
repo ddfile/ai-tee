@@ -1,4 +1,5 @@
 import {readGameCommand,commandHelp,commandDirectory,commandError,commandText} from './game-commands.mjs';
+import {safeSkinCommandLink} from './game-skin-command.mjs';
 import { followGameLog } from './follow-game.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
-  readGameReport } from './game-chat.mjs';
+  readGameReport,localSkinCommand } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 import { checkDdfileConnection, connectionSnapshot, connectionSummary, parseGameAddress } from './connection-health.mjs';
 
@@ -348,8 +349,8 @@ async function connect(address, password, code, ownerNickname, guests) {
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
       const conversationKey = whisper ? 'whisper:' + client_id : client_id;
       const saved = active.conversations.get(conversationKey);
-      const watchChoice = saved?.name === name && ['game-watch','game-map-choice','game-command-watch'].includes(saved.dialogue?.kind) &&
-        Date.now() - saved.dialogue.at < 120000 && /^(?:AI Tee:\s*)?[1-9][.!?]?$/iu.test(message.trim());
+      const watchChoice = saved?.name === name && ['game-watch','game-map-choice','game-command-watch','game-command-skin'].includes(saved.dialogue?.kind) &&
+        Date.now() - saved.dialogue.at < (saved.dialogue.kind==='game-command-skin'?600000:120000) && /^(?:AI Tee:\s*)?[1-9][.!?]?$/iu.test(message.trim());
       const continuesReply = saved?.name === name && saved.remaining && Date.now() - saved.at < 600000 &&
         /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim());
       const confirmsTranslation = whisper && /^send[.!]?$/iu.test(message.trim());
@@ -439,7 +440,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         active.lastReply = Date.now();
         return;
       }
-      const listContinuation = saved?.name === name && saved.dialogue?.kind === 'game-command-list' &&
+      const listContinuation = saved?.name === name && ['game-command-list','game-command-skin'].includes(saved.dialogue?.kind) &&
         Date.now() - saved.dialogue.at < 600000 && saved.dialogue.hasMore;
       if (command?.name === 'more' && !continuesReply && !listContinuation) {
         say(formatReply(commandText(commandLanguage,'No further reply.','Продолжения нет.','Keine weitere Antwort.','没有更多回复。'))[0]);
@@ -624,17 +625,20 @@ async function connect(address, password, code, ownerNickname, guests) {
       const localId = snapshot.AllObjPlayerInfo.find(player => player.local)?.client_id;
       const visiblePlayers = snapshot.AllObjClientInfo.filter(player =>
         player.id !== localId && typeof player.name === 'string' && player.name.trim());
+      const skinSelection = saved?.name===name&&saved.dialogue?.kind==='game-command-skin'&&Date.now()-saved.dialogue.at<600000&&command?.name==='skin'&&/^[1-4]$/u.test(command.args);
+      const skinCommand = !translation&&!skinSelection?localSkinCommand(command,client_id,visiblePlayers,author.ClientInfo,commandLanguage):null;
       const shortcuts = {map:'current map',skin:'my skin',clan:'my clan'};
       const shortcut = question.toLowerCase();
-      const serverAnswer = !translation && gameServerAnswer(Object.hasOwn(shortcuts, shortcut) ? shortcuts[shortcut] : question,
+      const serverAnswer = skinCommand?.reply || !translation && gameServerAnswer(Object.hasOwn(shortcuts, shortcut) ? shortcuts[shortcut] : question,
         client_id, visiblePlayers, active.mapName, author.ClientInfo);
       if (serverAnswer) {
         const previous = active.conversations.get(conversationKey);
         if (previous?.name === name) delete previous.feedbackReceipt;
         active.lastReply = Date.now();
-        const [first, second] = formatReply(serverAnswer);
+        const page={},[first, second] = formatReply(serverAnswer,page);
+        if(skinCommand)active.conversations.set(conversationKey,{name,history:[],dialogue:null,at:Date.now(),remaining:page.remaining});
         say(first);
-        if (Array.isArray(serverAnswer)) sendSecond(second);
+        sendSecond(second);
         return;
       }
       if (/^(?:reset|new topic|новая тема|сбрось контекст)[.!?]*$/iu.test(question)) {
@@ -839,15 +843,15 @@ async function connect(address, password, code, ownerNickname, guests) {
           active.lastReply = Date.now();
           return;
         }
-        if (typeof data.mapLink === 'string' &&
-          /^(?:https:\/\/ddfile\.tw\/ddfile\/(?:ddnet|kog|ddrock|teehistorian)\/\S+|https:\/\/ddnet\.org\/watch\/\?uuid=[a-f0-9-]{36})$/iu.test(data.mapLink)) {
-          const message = nickname + ': ' + data.mapLink;
-          const fits = whisper ? gameWhisperLine(name, data.mapLink).endsWith(' ' + data.mapLink) : [...message].length <= 124;
+        const gameLink = typeof data.mapLink==='string'&&/^(?:https:\/\/ddfile\.tw\/ddfile\/(?:ddnet|kog|ddrock|teehistorian)\/\S+|https:\/\/ddnet\.org\/watch\/\?uuid=[a-f0-9-]{36})$/iu.test(data.mapLink)?data.mapLink:safeSkinCommandLink(data.skinLink);
+        if (gameLink) {
+          const message = nickname + ': ' + gameLink;
+          const fits = whisper ? gameWhisperLine(name, gameLink).endsWith(' ' + gameLink) : [...message].length <= 124;
           if (fits) {
             if (whisper || Date.now() - (active.lastPublicMapLink || 0) >= 30000) {
               if (!whisper) active.lastPublicMapLink = Date.now();
               active.lastReply = Date.now();
-              remember(data.mapLink, data.dialogue);
+              remember(gameLink, data.dialogue);
               active.conversations.get(conversationKey).feedbackReceipt = data.feedbackReceipt;
               say(message);
             } else {
@@ -856,7 +860,7 @@ async function connect(address, password, code, ownerNickname, guests) {
             }
             return;
           }
-          say(formatReply(commandText(commandLanguage,'Replay link is too long for game chat. Search the map on '+new URL(data.mapLink).hostname+'.','Ссылка не помещается в игровой чат. Найди карту на '+new URL(data.mapLink).hostname+'.','Der Link ist für den Spielchat zu lang. Suche die Karte auf '+new URL(data.mapLink).hostname+'.','链接超出游戏聊天长度限制。请在 '+new URL(data.mapLink).hostname+' 搜索该地图。'))[0]);
+          say(formatReply(commandText(commandLanguage,'Link is too long for game chat. Search by name on '+new URL(gameLink).hostname+'.','Ссылка не помещается в игровой чат. Найди по названию на '+new URL(gameLink).hostname+'.','Der Link ist für den Spielchat zu lang. Suche nach dem Namen auf '+new URL(gameLink).hostname+'.','链接超出游戏聊天长度限制。请在 '+new URL(gameLink).hostname+' 按名称搜索。'))[0]);
           active.lastReply = Date.now();
           return;
         }
