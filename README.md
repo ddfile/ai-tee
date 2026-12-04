@@ -6,7 +6,7 @@ Download and run the Windows x64 installer from [GitHub Releases](https://github
 
 ## Chat commands
 
-Version 0.6.64 adds exact lookups alongside ordinary conversation. Use
+Version 0.6.65 adds exact lookups alongside ordinary conversation. Use
 AI Tee: /cmdlist in public chat or /w "AI Tee" /cmdlist in a whisper.
 Use /help command for examples and /more for the next part of a reply.
 Command language defaults to the launcher language; /language ru, en, de or zh

@@ -366,8 +366,9 @@ async function connect(address, password, code, ownerNickname, guests) {
         clearTimeout(active.greetingTimer);
         active.greetingTimer = undefined;
       }
-      let question = message.replace(/^AI Tee:\s*/i, '').trim().slice(0, 240);
-      const command = readGameCommand(question);
+      const fullQuestion = message.replace(/^AI Tee:\s*/i, '').trim();
+      let question = fullQuestion.slice(0, 240);
+      const command = readGameCommand(fullQuestion);
       const commandPreference = commandLanguages.get(client_id);
       let commandLanguage = commandPreference?.name === name ? commandPreference.language : launcherLanguage;
       if (!question) return;

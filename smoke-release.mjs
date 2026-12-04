@@ -373,13 +373,14 @@ try {
     const start = chat.length, queued = state.pending.length;
     player.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
     await until('local command ' + prompt, () => chat.slice(start).some(row =>
-      row.author?.ClientInfo?.name === 'AI Tee' && expected.test(row.message)));
+      (whisper ? row.team === 3 : row.author?.ClientInfo?.name === 'AI Tee') && expected.test(row.message)));
     assert.equal(state.pending.length,queued);
     assert.equal(state.errors.length,0,state.errors.join('; '));
   }
   await localCommand('/language ru', /Язык команд: RU/u);
   await localCommand('/cmdlist', /stats:.*\/rank/u);
-  await localCommand('/more', /\/language/u);
+  await localCommand('/help playtime', /Плейтайм/u);
+  await localCommand('/more', /Явно:/u);
   await localCommand('/noSuchCommand', /Неизвестная команда/u, true);
   console.log('Packaged command language, directory pagination, /more and unknown commands passed.');
 

@@ -29,7 +29,8 @@ export function readGameCommand(question) {
   if ([...q].length > 240 || /[\p{Cc}\p{Cf}]/u.test(q)) return {error:'syntax'};
   const match = /^\/([a-z]+)(?:\s+(.*))?$/iu.exec(q);
   if (!match) return {error:'syntax'};
-  const name = aliases[match[1].toLowerCase()] || match[1].toLowerCase();
+  const rawName=match[1].toLowerCase();
+  const name = Object.hasOwn(aliases,rawName) ? aliases[rawName] : rawName;
   const spec = GAME_COMMANDS.find(row=>row.name===name);
   return {name,args:match[2]?.trim() || '',spec,error:spec?'':'unknown'};
 }
@@ -39,12 +40,11 @@ export function commandDirectory(group='', lang='en') {
     'Gruppen: stats, tools, chat. /help Befehl','分类：stats、tools、chat。/help 指令');
   return ['stats','tools','chat'].filter(g=>!group||g===group).map(g=>
     g+': '+GAME_COMMANDS.filter(r=>r.group===g).map(r=>'/'+r.name).join(' · ')).join('\n')+
-    '\n'+commandText(lang,'Details: /help command. Next part: /more.','Подробнее: /help команда. Дальше: /more.',
-      'Details: /help Befehl. Weiter: /more.','详情：/help 指令。继续：/more。');
+    '\n/help '+commandText(lang,'command','команда','Befehl','指令');
 }
 export function commandHelp(name='',lang='en') {
   name=name.trim().replace(/^\//u,'').toLowerCase();
-  name=aliases[name]||name;
+  name=Object.hasOwn(aliases,name)?aliases[name]:name;
   if (!name) return commandText(lang,
     'Use /cmdlist for commands, /help command for examples. Public: AI Tee: /command; private: /w "AI Tee" /command.',
     'Список: /cmdlist. Примеры: /help команда. Общий чат: AI Tee: /команда; лично: /w "AI Tee" /команда.',
