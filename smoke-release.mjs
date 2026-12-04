@@ -436,7 +436,8 @@ try {
     const outage = 'Can you check the service?';
     await exchange(outage, { question: outage, status: 503, reply: 'DDFile is temporarily unavailable.' });
     await expectSummary('replyUnavailable');
-    await delay(4800);
+    // exchange already waits 4.8 s. Send the retry inside the 10 s cooldown,
+    // rather than adding another delay that races its expiry on slower runners.
     const firstRepeat = chat.length;
     player.game.Say('AI Tee: ' + outage);
     await delay(5500);

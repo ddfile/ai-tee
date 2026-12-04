@@ -6,7 +6,7 @@ Download and run the Windows x64 installer from [GitHub Releases](https://github
 
 ## Chat commands
 
-Version 0.6.66 adds exact lookups alongside ordinary conversation. Use
+Version 0.6.67 adds exact lookups alongside ordinary conversation. Use
 AI Tee: /cmdlist in public chat or /w "AI Tee" /cmdlist in a whisper.
 Use /help command for examples and /more for the next part of a reply.
 Command language defaults to the launcher language; /language ru, en, de or zh
@@ -19,7 +19,7 @@ Examples: /rank Player anima, /teamrank Player anima, /rankpoints Player,
 distinct map identities remain separate. Statistics come from the hosted
 DDFile service and its verified public data sources.
 
-Version 0.6.66 adds saved DDStats checkpoints and comparisons (`/cp`),
+Version 0.6.67 adds saved DDStats checkpoints and comparisons (`/cp`),
 viewer selection (`/watch ddnet anima` or `/watch ddfile Anima team`),
 strict catalog filters (`/maps Starkiller solo stars=3`) and DDNet map picks
 (`/pick solo max=3`, `/pick together Player solo`, `/pick rematch Player`).
