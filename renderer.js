@@ -153,10 +153,10 @@ const accountStatus = document.querySelector('#account-status');
 const aiMode = document.querySelector('.ai-mode');
 const aiHint = document.querySelector('#ai-mode-hint');
 const accountLabels = {
-  en: { cancel:'Cancel sign-in', options:'Connection settings', kog:'KoG login code', kogHint:'Paste the code from kog.tw, including /login if copied.' },
-  ru: { cancel:'Отменить вход', options:'Настройки подключения', kog:'Код входа KoG', kogHint:'Вставь код с kog.tw. Можно вместе с /login.' },
-  de: { cancel:'Anmeldung abbrechen', options:'Verbindungseinstellungen', kog:'KoG-Anmeldecode', kogHint:'Füge den Code von kog.tw ein, auch mit /login.' },
-  zh: { cancel:'取消登录', options:'连接设置', kog:'KoG 登录码', kogHint:'粘贴 kog.tw 的登录码，可以包含 /login。' },
+  en: { cancel:'Cancel sign-in', options:'Connection settings', kog:'KoG login code', kogPlaceholder:'Code or /login …', kogHint:'Paste the code from kog.tw, including /login if copied.' },
+  ru: { cancel:'Отменить вход', options:'Настройки подключения', kog:'Код входа KoG', kogPlaceholder:'Код или /login …', kogHint:'Вставь код с kog.tw. Можно вместе с /login.' },
+  de: { cancel:'Anmeldung abbrechen', options:'Verbindungseinstellungen', kog:'KoG-Anmeldecode', kogPlaceholder:'Code oder /login …', kogHint:'Füge den Code von kog.tw ein, auch mit /login.' },
+  zh: { cancel:'取消登录', options:'连接设置', kog:'KoG 登录码', kogPlaceholder:'登录码或 /login …', kogHint:'粘贴 kog.tw 的登录码，可以包含 /login。' },
 };
 function renderAccount(){
   const c=accountCopy[locale],a=accountState.account,pending=accountState.state==='pending';
@@ -214,7 +214,8 @@ function renderText() {
   const kog = kogCopy[locale];
   document.querySelector('#connection-options-label').textContent = accountLabels[locale].options;
   document.querySelector('#kog-code-label').textContent = accountLabels[locale].kog;
-  document.querySelector('#kog-code-hint').textContent = accountLabels[locale].kogHint;
+  kogCode.placeholder = accountLabels[locale].kogPlaceholder;
+  kogCode.title = accountLabels[locale].kogHint;
   document.querySelector('#guest-limit').textContent = { en:'up to 8', ru:'до 8', de:'bis zu 8', zh:'最多 8 个' }[locale];
   const detail = message.key ? copy(message.key) : translateStatus(message.text, locale);
   const summary = connectionSummaryCopy[locale];
