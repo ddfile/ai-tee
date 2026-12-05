@@ -24,14 +24,14 @@ jobs:
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag does not match package version" }
           npm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $name = "AI-Tee-Setup-$version-win-x64.exe"
+          $name = "DDFile-Launcher-Setup-$version-win-x64.exe"
           if (!(Test-Path dist/latest.yml)) { throw "Update manifest missing" }
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$name").Hash.ToLowerInvariant()
           "$hash  $name" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           "RELEASE_ASSET=dist/$name" >> $env:GITHUB_ENV
       - name: Smoke-test the Windows release
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 14
         run: |
           $ddnetZip = Join-Path $env:RUNNER_TEMP 'DDNet-20.1.1-win64.zip'
           $ddnetRoot = Join-Path $env:RUNNER_TEMP 'ai-tee-ddnet-smoke'
@@ -40,7 +40,12 @@ jobs:
             throw "DDNet smoke server checksum does not match the pinned release"
           }
           Expand-Archive -LiteralPath $ddnetZip -DestinationPath $ddnetRoot
-          node smoke-release.mjs --installer $env:RELEASE_ASSET --ddnet-dir (Join-Path $ddnetRoot 'DDNet-20.1.1-win64')
+          $previous = Join-Path $env:RUNNER_TEMP 'AI-Tee-Setup-0.6.75-win-x64.exe'
+          Invoke-WebRequest 'https://github.com/ddfile/ddfile-launcher/releases/download/v0.6.75/AI-Tee-Setup-0.6.75-win-x64.exe' -OutFile $previous
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $previous).Hash -ine 'b4183b5e8fae8a20b37d3bc754b63cf8da20010f42e3a16589ead9258f2ee796') {
+            throw "Previous launcher installer checksum does not match the pinned release"
+          }
+          node smoke-release.mjs --installer $env:RELEASE_ASSET --previous-installer $previous --ddnet-dir (Join-Path $ddnetRoot 'DDNet-20.1.1-win64')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish release
         shell: pwsh

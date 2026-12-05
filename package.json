@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.6.75",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "teeworlds": "2.6.1"
   },
   "main": "launcher.mjs",
-  "description": "DDFile AI Tee prototype launcher",
+  "description": "DDFile Launcher for AI Tee and LIVE",
   "author": "DDFile",
   "devDependencies": {
     "electron": "45.5.0",
@@ -21,8 +21,10 @@
   },
   "build": {
     "appId": "tw.ddfile.aitee",
-    "productName": "AI Tee",
-    "artifactName": "AI-Tee-Setup-${version}-win-${arch}.${ext}",
+    "productName": "DDFile Launcher",
+    "executableName": "AI Tee",
+    "artifactName": "DDFile-Launcher-Setup-${version}-win-${arch}.${ext}",
+    "extraResources": ["ddnet-live-mirror.ps1"],
     "files": [
       "launcher.mjs",
       "preload.cjs",
@@ -34,6 +36,7 @@
       "follow-game.mjs",
       "connection-health.mjs",
       "kog-login.mjs",
+      "live-mirror.mjs",
       "ai-tee.ico",
       "game-chat.mjs",
       "game-skin-color-intent.mjs",
@@ -52,13 +55,14 @@
     "publish": {
       "provider": "github",
       "owner": "ddfile",
-      "repo": "ai-tee"
+      "repo": "ddfile-launcher"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
+      "shortcutName": "DDFile Launcher",
       "include": "installer.nsh",
       "installerLanguages": [
         "en_US",

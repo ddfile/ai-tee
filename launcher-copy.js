@@ -7,6 +7,41 @@ const strings = {
 };
 export const labels = Object.fromEntries(Object.entries(strings).map(([lang, values]) => [lang, Object.fromEntries(keys.map((key, index) => [key, values[index]]))]));
 
+export const liveCopy = {
+  en: {
+    idle:'Ready to prepare LIVE', starting:'Starting the helper…', waiting:'Waiting for a recording', ready:'Recording ready', stopping:'Stopping the helper…', error:'LIVE helper needs attention',
+    idleHint:'Start the helper and join a map to prepare your demo.', waitingHint:'Join a map with automatic demo recording enabled.', readyHint:'Keep the launcher open while streaming.',
+    folder:'LIVE folder', open:'Open', settings:'Recording and folder settings', chooseFolder:'Change LIVE folder', chooseSource:'Choose recording folder', resetSource:'Auto-detect', autoSource:'Detects the active DDNet or Teeworlds recording folder.',
+    start:'Start helper', stop:'Stop helper', account:'Open LIVE controls', browser:'Start and stop the broadcast in your DDFile account.', guide:'Guide',
+    sourceMissing:'Recording folder not found. Join a map or select the demos/auto folder.', folderRestricted:'Choose a regular folder outside AppData and Windows system folders.',
+    folderOverlap:'Choose a LIVE folder outside the recording folder.', folderInvalid:'Could not open or save this folder.', folderInUse:'Another helper is using this LIVE folder.', helperFailed:'The helper stopped. Check the folders and try again.', heartbeatDelayed:'The helper is taking longer to respond.',
+  },
+  ru: {
+    idle:'Готов к подготовке эфира', starting:'Запускаю помощник…', waiting:'Жду запись игры', ready:'Запись готова к эфиру', stopping:'Останавливаю помощник…', error:'Не удалось подготовить эфир',
+    idleHint:'Запусти помощник и зайди на карту, чтобы подготовить демо.', waitingHint:'Зайди на карту с включённой автозаписью демо.', readyHint:'Оставь лаунчер открытым во время эфира.',
+    folder:'Папка LIVE', open:'Открыть', settings:'Настройки записи и папки', chooseFolder:'Изменить папку LIVE', chooseSource:'Выбрать папку записей', resetSource:'Автовыбор', autoSource:'Автовыбор папки записей DDNet или Teeworlds.',
+    start:'Запустить помощник', stop:'Остановить помощник', account:'Управление эфиром', browser:'Запуск и остановка эфира — в аккаунте DDFile.', guide:'Инструкция',
+    sourceMissing:'Папка записей не найдена. Зайди на карту или выбери папку demos/auto.', folderRestricted:'Выбери обычную папку вне AppData и системных папок Windows.',
+    folderOverlap:'Выбери папку LIVE отдельно от папки записей.', folderInvalid:'Не удалось открыть или сохранить папку.', folderInUse:'Эту папку LIVE уже использует другой помощник.', helperFailed:'Помощник остановился. Проверь папки и попробуй снова.', heartbeatDelayed:'Помощник отвечает дольше обычного.',
+  },
+  de: {
+    idle:'Bereit für LIVE', starting:'Helfer startet…', waiting:'Warte auf eine Aufnahme', ready:'Aufnahme bereit', stopping:'Helfer wird beendet…', error:'LIVE-Helfer braucht Aufmerksamkeit',
+    idleHint:'Starte den Helfer und betritt eine Map, um die Demo vorzubereiten.', waitingHint:'Betritt eine Map mit aktivierter automatischer Demoaufnahme.', readyHint:'Lass den Launcher während des Streams offen.',
+    folder:'LIVE-Ordner', open:'Öffnen', settings:'Aufnahme- und Ordnereinstellungen', chooseFolder:'LIVE-Ordner ändern', chooseSource:'Aufnahmeordner auswählen', resetSource:'Automatisch', autoSource:'Erkennt den aktiven DDNet- oder Teeworlds-Aufnahmeordner.',
+    start:'Helfer starten', stop:'Helfer beenden', account:'LIVE-Steuerung öffnen', browser:'Starte und beende den Stream in deinem DDFile-Konto.', guide:'Anleitung',
+    sourceMissing:'Aufnahmeordner fehlt. Betritt eine Map oder wähle demos/auto.', folderRestricted:'Wähle einen Ordner außerhalb von AppData und Windows-Systemordnern.',
+    folderOverlap:'Wähle einen separaten LIVE-Ordner.', folderInvalid:'Ordner konnte nicht geöffnet oder gespeichert werden.', folderInUse:'Ein anderer Helfer verwendet diesen LIVE-Ordner.', helperFailed:'Der Helfer wurde beendet. Prüfe die Ordner und versuche es erneut.', heartbeatDelayed:'Der Helfer braucht länger als gewöhnlich.',
+  },
+  zh: {
+    idle:'可以准备直播', starting:'正在启动助手…', waiting:'正在等待游戏录像', ready:'录像已就绪', stopping:'正在停止助手…', error:'直播助手遇到问题',
+    idleHint:'启动助手并进入地图以准备录像。', waitingHint:'请开启自动录像并进入地图。', readyHint:'直播期间请保持启动器打开。',
+    folder:'直播文件夹', open:'打开', settings:'录像与文件夹设置', chooseFolder:'更改直播文件夹', chooseSource:'选择录像文件夹', resetSource:'自动检测', autoSource:'自动检测正在使用的 DDNet 或 Teeworlds 录像文件夹。',
+    start:'启动助手', stop:'停止助手', account:'打开直播控制', browser:'请在 DDFile 账号页面开始或停止直播。', guide:'指南',
+    sourceMissing:'找不到录像文件夹。请进入地图或手动选择 demos/auto。', folderRestricted:'请选择 AppData 和 Windows 系统目录以外的普通文件夹。',
+    folderOverlap:'直播文件夹和录像文件夹需要分开。', folderInvalid:'无法打开或保存文件夹。', folderInUse:'另一个助手正在使用此直播文件夹。', helperFailed:'助手已停止。请检查文件夹后重试。', heartbeatDelayed:'助手响应较慢。',
+  },
+};
+
 export const kogCopy = {
  en: { title: 'KoG login', code: 'In-game login code', hint: 'Use the code from Ingame login on kog.tw. Enter it again each time you start AI Tee.', ready: 'KoG spectating' },
  de: { title: 'KoG-Anmeldung', code: 'Anmeldecode im Spiel', hint: 'Verwende den Code unter „Ingame login“ auf kog.tw. Gib ihn bei jedem Start von AI Tee erneut ein.', ready: 'KoG-Zuschauermodus' },

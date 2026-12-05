@@ -94,7 +94,16 @@ async function verifyStartup() {
     // NSIS writes user-level app installation data. Run installation only on the disposable CI runner.
     assert.equal(process.env.GITHUB_ACTIONS, 'true', '--installer requires a disposable GitHub runner.');
     appDirectory = join(work, 'installed');
-    await execute(resolve(installer), ['/S', '/D=' + appDirectory], { windowsHide: true, timeout: 60000 });
+    const previousInstaller = option('--previous-installer');
+    if (previousInstaller) {
+      await execute(resolve(previousInstaller), ['/S', '/D=' + appDirectory], { windowsHide: true, timeout: 60000 });
+      const old = JSON.parse(asar.extractFile(join(appDirectory, 'resources', 'app.asar'), 'package.json'));
+      assert.equal(old.version, '0.6.75');
+      await execute(resolve(installer), ['/S', '--updated'], { windowsHide: true, timeout: 60000 });
+      const current = JSON.parse(asar.extractFile(join(appDirectory, 'resources', 'app.asar'), 'package.json'));
+      assert.equal(current.version, '0.7.0');
+      console.log('Existing AI Tee 0.6.75 upgraded in place to DDFile Launcher.');
+    } else await execute(resolve(installer), ['/S', '/D=' + appDirectory], { windowsHide: true, timeout: 60000 });
   }
   const debugPort = await freeTcpPort();
   const exact = launch(join(appDirectory, 'AI Tee.exe'), [
@@ -107,7 +116,7 @@ async function verifyStartup() {
       const pages = await fetch('http://' + loopback + ':' + debugPort + '/json/list', {
         signal: AbortSignal.timeout(1500),
       }).then(response => response.json()).catch(() => []);
-      return pages.some(page => page.type === 'page' && page.title === 'AI Tee' && page.url.endsWith('/launcher.html'));
+      return pages.some(page => page.type === 'page' && page.title === 'DDFile Launcher' && page.url.endsWith('/launcher.html'));
     });
   } finally {
     await stopProcess(exact);
@@ -239,6 +248,9 @@ async function prepareTransportCopy(endpoint, address) {
     const options = document.querySelector('#connection-options');
     const originalOptions = options.open;
     const main = document.querySelector('main');
+    const liveSettings = document.querySelector('#live-settings');
+    const tabAi = document.querySelector('#tab-ai');
+    const tabLive = document.querySelector('#tab-live');
     const fit = async () => {
       for (let tick = 0; tick < 50; tick++) {
         const height = Math.ceil(main.getBoundingClientRect().height);
@@ -263,9 +275,8 @@ async function prepareTransportCopy(endpoint, address) {
           for (const key of ['latest', 'failed']) {
             status.textContent = labels[locale][key];
             const fitted = await fit();
-            const [left, right, message, frame] = [updates, connection, status, footer].map(node => node.getBoundingClientRect());
+            const [left, right, frame] = [status, updates, footer].map(node => node.getBoundingClientRect());
             if (!(fitted && left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
-              message.top >= Math.max(left.bottom, right.bottom) && message.width === frame.width &&
               frame.bottom <= innerHeight && document.documentElement.scrollWidth === document.documentElement.clientWidth &&
               document.documentElement.scrollHeight === document.documentElement.clientHeight &&
               (!expanded || window.innerHeight > compactHeight))) {
@@ -275,8 +286,18 @@ async function prepareTransportCopy(endpoint, address) {
           }
         }
       }
+      tabLive.click();
+      liveSettings.open = true;
+      for (const locale of Object.keys(labels)) {
+        language.value = locale;
+        language.dispatchEvent(new Event('change'));
+        if (!await fit() || document.documentElement.scrollHeight !== window.innerHeight ||
+            document.documentElement.scrollWidth !== document.documentElement.clientWidth) return { live: true, locale };
+      }
       return true;
     } finally {
+      liveSettings.open = false;
+      tabAi.click();
       diagnostic.hidden = originalDiagnostic;
       follow.checked = originalFollow;
       follow.dispatchEvent(new Event('change'));
@@ -311,9 +332,13 @@ async function prepareTransportCopy(endpoint, address) {
         : command.action === 'account-state' ? '(async()=>{for(let i=0;i<100;i++){const a=await window.tee.account();if(a.account)return a;await new Promise(r=>setTimeout(r,100));}return window.tee.account();})()'
         : command.action === 'health' ? ${JSON.stringify(healthScript)}
           : command.action === 'footer' ? ${JSON.stringify(footerScript)}
-            : command.action === 'summary' ? ${JSON.stringify(summaryScript)} : 'document.getElementById("disconnect").click()';
+            : command.action === 'summary' ? ${JSON.stringify(summaryScript)}
+            : command.action === 'live-start' ? 'document.getElementById("tab-live").click();document.getElementById("live-toggle").click()'
+            : command.action === 'live-stop' ? 'document.getElementById("live-toggle").click()'
+            : command.action === 'live-state' ? 'window.tee.liveState()'
+            : command.action === 'ai-tab' ? 'document.getElementById("tab-ai").click()' : 'document.getElementById("disconnect").click()';
       void window.webContents.executeJavaScript(source).then(result => {
-        if (['health', 'footer', 'summary','account-login','account-state'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
+        if (['health', 'footer', 'summary','account-login','account-state','live-state'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
       }).catch(error => console.error(error.message));
     }, 100);
     app.once('before-quit', () => clearInterval(drive));
@@ -326,6 +351,7 @@ async function prepareTransportCopy(endpoint, address) {
   const localDirectory = JSON.stringify(new URL('/kog-directory', endpoint).href);
   await writeFile(launcherFile, launcher.replace(origin, 'const gameEndpoint = ' + JSON.stringify(endpoint) + ';')
     .replace(kogDirectory, 'const isKogServer = createKogDirectory((_url, options) => fetch(' + localDirectory + ', options));')
+    .replace('restrictedFolders: [process.env.LOCALAPPDATA, process.env.SystemRoot],', 'restrictedFolders: [],')
     .replace('openBrowser:url=>shell.openExternal(url)','openBrowser:async()=>{}') + '\n' + uiAction);
   await rm(bundle);
   const html = await readFile(join(appFolder, 'launcher.html'), 'utf8');
@@ -367,6 +393,13 @@ try {
   await colorTarget.connect();await until('unknown-skin color target',()=>colorOnline);
 
   const { clone, control, healthOutput, hasHealth, hasFooterGrid, hasSummary } = await prepareTransportCopy(endpoint, address);
+  const liveSource = join(work, 'Recorded demos');
+  const liveOutbox = join(work, 'DDNet-live');
+  await mkdir(liveSource);
+  await mkdir(join(work, 'transport-profile'));
+  await writeFile(join(work, 'transport-profile', 'live-mirror.json'), JSON.stringify({ source: liveSource, folder: liveOutbox }));
+  const playerDemo = 'Launcher smoke_2026-01-01_00-00-00.demo';
+  await writeFile(join(liveSource, playerDemo), Buffer.alloc(4096, 7));
   let transport = launch(join(clone, 'AI Tee.exe'), [
     '--user-data-dir=' + join(work, 'transport-profile'), '--disable-background-timer-throttling',
   ], clone);
@@ -408,6 +441,27 @@ try {
     });
     console.log('Packaged launcher footer fits all four locales.');
   }
+  await issue('live-start', ++commandNumber);
+  await until('packaged LIVE helper mirrors a demo', async () => {
+    const copied = await readFile(join(liveOutbox, 'live.demo')).catch(() => null);
+    return copied?.length === 4096 && copied[0] === 7;
+  });
+  assert.equal(state.releases, 0);
+  assert.ok(botPresent());
+  const mirrorState = ++commandNumber;
+  await issue('live-state', mirrorState);
+  await until('launcher reports the LIVE recording', async () => {
+    const result = await readFile(healthOutput, 'utf8').then(JSON.parse).catch(() => null);
+    return result?.number === mirrorState && ['waiting','ready'].includes(result.result?.phase);
+  });
+  await issue('live-stop', ++commandNumber);
+  await until('LIVE helper exits through its stop signal', async () => {
+    try { await readFile(join(liveOutbox,'mirror-status.json')); return false; }
+    catch { return true; }
+  });
+  assert.ok(botPresent());
+  await issue('ai-tab', ++commandNumber);
+  console.log('Packaged LIVE helper copied a demo and stopped while AI Tee stayed connected.');
   if (hasHealth) {
     for (const replyTone of ['pass', 'fail']) {
       const expected = ++commandNumber;

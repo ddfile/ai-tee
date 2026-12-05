@@ -1,4 +1,4 @@
-import { connectionCopy, connectionSummaryCopy, kogCopy, labels, translateStatus } from './launcher-copy.js';
+import { connectionCopy, connectionSummaryCopy, kogCopy, labels, liveCopy, translateStatus } from './launcher-copy.js';
 import {accountCopy} from './ai-tee-account-copy.mjs';
 
 const address = document.querySelector('#address');
@@ -66,6 +66,82 @@ const failed = new Set(['invalidAddress', 'missingLog', 'missingNickname', 'malf
 let locale = 'en';
 try { locale = localStorage.getItem('ai-tee-language') || 'en'; } catch {}
 if (!Object.hasOwn(labels,locale)) locale = 'en';
+const tabAi = document.querySelector('#tab-ai');
+const tabLive = document.querySelector('#tab-live');
+const liveElements = Object.fromEntries(['status','detail','file','folder-label','path','open-folder','settings-label',
+  'choose-folder','choose-source','auto-source','source-path','toggle','account','browser-note','guide']
+  .map(name => [name, document.querySelector('#live-' + name)]));
+let liveState = { phase: 'idle', folder: '', source: '', file: '', bytes: 0, error: '' };
+let liveAction = false;
+let activeWorkspace = 'ai';
+function selectWorkspace(next, focus = false) {
+  activeWorkspace = next;
+  for (const [name, tab] of [['ai', tabAi], ['live', tabLive]]) {
+    const visible = name === next;
+    tab.setAttribute('aria-selected', String(visible));
+    tab.tabIndex = visible ? 0 : -1;
+    document.querySelector('#workspace-' + name).hidden = !visible;
+    if (visible && focus) tab.focus();
+  }
+}
+for (const [name, tab] of [['ai', tabAi], ['live', tabLive]]) {
+  tab.addEventListener('click', () => selectWorkspace(name));
+  tab.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    selectWorkspace(event.key === 'Home' ? 'ai' : event.key === 'End' ? 'live' : activeWorkspace === 'ai' ? 'live' : 'ai', true);
+  });
+}
+function renderLive() {
+  const c = liveCopy[locale];
+  const { phase, folder, source, file, bytes, error } = liveState;
+  const running = ['starting','waiting','ready','stopping'].includes(phase);
+  tabLive.dataset.running = String(running);
+  liveElements.status.textContent = c[phase];
+  liveElements.status.dataset.phase = phase;
+  liveElements.detail.textContent = error ? c[error] || c.helperFailed :
+    { idle:c.idleHint, waiting:c.waitingHint, ready:c.readyHint }[phase] || '';
+  liveElements.detail.hidden = !liveElements.detail.textContent;
+  liveElements.file.hidden = !file || phase !== 'ready';
+  liveElements.file.textContent = file ? file + ' · ' + new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / 1048576) + ' MB' : '';
+  liveElements.path.textContent = folder;
+  liveElements.path.title = folder;
+  liveElements['folder-label'].textContent = c.folder;
+  liveElements['open-folder'].textContent = c.open;
+  liveElements['settings-label'].textContent = c.settings;
+  liveElements['choose-folder'].textContent = c.chooseFolder;
+  liveElements['choose-source'].textContent = c.chooseSource;
+  liveElements['auto-source'].textContent = c.resetSource;
+  liveElements['auto-source'].hidden = !source;
+  liveElements['source-path'].textContent = source || c.autoSource;
+  for (const button of ['choose-folder','choose-source','auto-source']) liveElements[button].disabled = running || liveAction;
+  liveElements.toggle.textContent = running ? c.stop : c.start;
+  liveElements.toggle.disabled = liveAction || phase === 'starting' || phase === 'stopping';
+  liveElements.account.textContent = c.account;
+  liveElements['browser-note'].textContent = c.browser;
+  liveElements.guide.textContent = c.guide;
+}
+function setLive(value) {
+  if (value) { liveState = value; renderLive(); }
+}
+async function performLive(action) {
+  if (liveAction) return;
+  liveAction = true;
+  renderLive();
+  try { setLive(await action()); }
+  catch { setLive({ ...liveState, phase: 'error', error: 'helperFailed' }); }
+  finally { liveAction = false; renderLive(); }
+}
+liveElements.toggle.addEventListener('click', () => void performLive(() =>
+  ['waiting','ready'].includes(liveState.phase) ? window.tee.stopMirror() : window.tee.startMirror()));
+liveElements['choose-folder'].addEventListener('click', () => void performLive(() => window.tee.pickLiveFolder('folder')));
+liveElements['choose-source'].addEventListener('click', () => void performLive(() => window.tee.pickLiveFolder('source')));
+liveElements['auto-source'].addEventListener('click', () => void performLive(() => window.tee.resetLiveSource()));
+liveElements['open-folder'].addEventListener('click', () => void window.tee.openLiveFolder());
+liveElements.account.addEventListener('click', () => void window.tee.openLiveSite('account'));
+liveElements.guide.addEventListener('click', () => void window.tee.openLiveSite('guide'));
+window.tee.onLive(setLive);
+void window.tee.liveState().then(setLive);
 let message = { key: 'ready' };
 let updateMessage = '';
 let available = null;
@@ -157,10 +233,12 @@ function renderText() {
   updateStatus.textContent = updateMessage ? copy(updateMessage) : version ? 'v' + version : '';
   renderConnection();
   renderAccount();
+  renderLive();
 }
 language.addEventListener('change', () => {
   locale = language.value;
   try { localStorage.setItem('ai-tee-language',locale); } catch {}
+  void window.tee.setLanguage(locale);
   renderText();
 });
 updates.addEventListener('click', async () => {
@@ -206,6 +284,7 @@ login.addEventListener('click',()=>void window.tee.signIn(locale).catch(()=>{}))
 logout.addEventListener('click',()=>void window.tee.signOut().catch(()=>{}));
 refreshAccount.addEventListener('click',()=>void window.tee.refreshAccount().catch(()=>{}));
 renderText();
+void window.tee.setLanguage(locale);
 new ResizeObserver(([entry]) => {
   const height = Math.ceil(entry.borderBoxSize[0].blockSize);
   void window.tee.fitContent(height);
@@ -219,6 +298,7 @@ window.tee.onStatus(({state,message,summary,kog,diagnostic: available,following,
   diagnostic.hidden = !available;
   diagnosticState = 0;
   const active = state === 'connecting' || state === 'online' || state === 'waiting';
+  tabAi.dataset.running = String(state === 'online' || state === 'waiting');
   activeConnection=active||state==='stopping';
   activeAiChat=sessionAi;
   setStatus({text:message,summary,kog});
@@ -226,6 +306,8 @@ window.tee.onStatus(({state,message,summary,kog,diagnostic: available,following,
   address.disabled = password.disabled = kogCode.disabled = code.disabled = nickname.disabled = guests.disabled = connect.disabled = active || state === 'stopping';
   follow.disabled = chooseLog.disabled = active || following || state === 'stopping';
   disconnect.disabled = !active && !following;
+  disconnect.hidden = !activeConnection && !following;
+  connect.hidden = !disconnect.hidden;
   renderAccount();
 });
 document.querySelector('#game-connection').addEventListener('submit', event => {

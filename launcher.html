@@ -2,10 +2,15 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
-<title>AI Tee</title>
+<title>DDFile Launcher</title>
 <link rel="stylesheet" href="launcher.css">
 <main>
-<header><div><span>DDFile</span><h1>AI Tee</h1></div><select id="language" aria-label="Language"><option value="en">EN</option><option value="de">DE</option><option value="ru">RU</option><option value="zh">简中</option></select></header>
+<header><h1><span>DDFile</span> Launcher</h1><select id="language" aria-label="Language"><option value="en">EN</option><option value="de">DE</option><option value="ru">RU</option><option value="zh">简中</option></select></header>
+<div class="workspace-tabs" role="tablist" aria-label="DDFile Launcher">
+  <button id="tab-ai" type="button" role="tab" aria-selected="true" aria-controls="workspace-ai">AI Tee</button>
+  <button id="tab-live" type="button" role="tab" aria-selected="false" aria-controls="workspace-live" tabindex="-1">LIVE</button>
+</div>
+<section id="workspace-ai" role="tabpanel" aria-labelledby="tab-ai">
 <div id="status" role="status">Ready to connect</div>
 <button id="copy-diagnostic" type="button" hidden></button>
 <section class="account-card" aria-label="DDFile account">
@@ -47,13 +52,39 @@
   </div>
 </details>
 
-<div class="buttons"><button id="connect" data-copy="connect">Connect</button><button id="disconnect" data-copy="disconnect" type="button" disabled>Disconnect</button></div>
+<div class="buttons"><button id="connect" data-copy="connect">Connect</button><button id="disconnect" data-copy="disconnect" type="button" hidden disabled>Disconnect</button></div>
 </form>
-<p><code>AI Tee: help</code> <span data-copy="chat">in public chat</span></p>
+<div class="workspace-footer">
+  <p><code>AI Tee: /help</code> <span data-copy="chat">in public chat</span></p>
+  <button id="check-connection" class="quiet-button" type="button" aria-haspopup="dialog"></button>
+</div>
+</section>
+<section id="workspace-live" role="tabpanel" aria-labelledby="tab-live" hidden>
+  <div class="live-card">
+    <div id="live-status" role="status"></div>
+    <p id="live-detail"></p>
+    <p id="live-file" hidden></p>
+  </div>
+  <div class="live-folder">
+    <div><strong id="live-folder-label"></strong><code id="live-path"></code></div>
+    <button id="live-open-folder" type="button"></button>
+  </div>
+  <details id="live-settings" name="live-options">
+    <summary id="live-settings-label"></summary>
+    <div class="live-settings-actions"><button id="live-choose-folder" type="button"></button>
+      <button id="live-choose-source" type="button"></button>
+      <button id="live-auto-source" type="button" hidden></button></div>
+    <small id="live-source-path"></small>
+  </details>
+  <div class="buttons">
+    <button class="primary-button" id="live-toggle" type="button"></button>
+    <button id="live-account" type="button"></button>
+  </div>
+  <div class="workspace-footer"><p id="live-browser-note"></p><button id="live-guide" class="quiet-button" type="button"></button></div>
+</section>
 <footer class="launcher-footer">
-  <button id="updates" type="button"></button>
-  <button id="check-connection" type="button" aria-haspopup="dialog"></button>
   <span id="update-status" role="status"></span>
+  <button id="updates" type="button"></button>
 </footer>
 
 </main>
