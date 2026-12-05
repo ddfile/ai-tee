@@ -238,9 +238,11 @@ async function prepareTransportCopy(endpoint, address) {
       follow.checked = enabled;
       follow.dispatchEvent(new Event('change'));
       if (changed && typeof window.tee.sizeForFollowMode === 'function') {
+        await window.tee.sizeForFollowMode(enabled);
         for (let tick = 0; tick < 40 && window.innerHeight === before; tick++) {
           await new Promise(resolve => setTimeout(resolve, 25));
         }
+        await new Promise(resolve => setTimeout(resolve, 250));
       }
     };
     try {
@@ -297,6 +299,7 @@ async function prepareTransportCopy(endpoint, address) {
       try { command = JSON.parse(readFileSync(actionFile, 'utf8')); } catch { return; }
       if (command.number <= commandNumber) return;
       commandNumber = command.number;
+      if(command.action==='quit'){window.close();return;}
       const source = command.action === 'connect' ? ${JSON.stringify(connectScript)}
         : command.action === 'account-login' ? '(async()=>{await window.tee.signIn("ru");return window.tee.account();})()'
         : command.action === 'account-state' ? '(async()=>{for(let i=0;i<100;i++){const a=await window.tee.account();if(a.account)return a;await new Promise(r=>setTimeout(r,100));}return window.tee.account();})()'
@@ -367,14 +370,18 @@ try {
   });
   const savedAccount=await readFile(join(work,'transport-profile','launcher-account.json'),'utf8');
   assert.ok(!savedAccount.includes(state.accountProof));assert.match(JSON.parse(savedAccount).encrypted,/^[A-Za-z0-9+/=]+$/u);
-  await stopProcess(transport);children.splice(children.indexOf(transport),1);
+  await issue('quit',++commandNumber);
+  // Let Chromium flush the Windows encryption key and profile on a normal exit.
+  await Promise.race([new Promise(r=>transport.child.once('exit',r)),delay(10000)]);
+  assert.notEqual(transport.child.exitCode,null,'Launcher did not exit normally.');
+  children.splice(children.indexOf(transport),1);
   await issue('account-state',++commandNumber);
   transport=launch(join(clone,'AI Tee.exe'),['--user-data-dir='+join(work,'transport-profile'),'--disable-background-timer-throttling'],clone);
   await until('remembered account after application restart',async()=>{
     const snapshot=await readFile(healthOutput,'utf8').then(JSON.parse).catch(()=>null);
     if(snapshot?.number!==commandNumber||!snapshot.result.account)return false;
     assert.equal(snapshot.result.account.id,'123456782');assert.equal(state.accountRestored,true);return true;
-  });
+  }).catch(async error=>{const state=await readFile(healthOutput,'utf8').then(JSON.parse).catch(()=>null);console.error('Remembered account state',state);throw error;});
   console.log('Packaged Windows sign-in survived restart; protected storage and renderer never exposed the proof.');
   await issue('connect', ++commandNumber);
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');

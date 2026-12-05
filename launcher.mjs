@@ -935,7 +935,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('account-refresh',async event=>{if(trusted(event))await accountClient.refresh();});
   ipcMain.handle('account-sign-out',async event=>{if(!trusted(event))return;endFollowing();await stop();await accountClient.signOut();});
   void accountClient.refresh().catch(()=>{});
-  ipcMain.handle('size-for-follow-mode', (event, enabled) => {
+  ipcMain.handle('size-for-follow-mode', async (event, enabled) => {
     if (!trusted(event) || closing || typeof enabled !== 'boolean') return;
     const bounds = window.getBounds();
     const { y, height: available } = screen.getDisplayMatching(bounds).workArea;
@@ -944,9 +944,13 @@ app.whenReady().then(async () => {
     if (bounds.height !== height || bounds.y !== top) {
       window.setResizable(true);
       try {
+        window.setMinimumSize(0,0);
+        window.setMaximumSize(0,0);
         window.setBounds({ ...bounds, y: top, height });
+        // Let Windows deliver the content resize before fixing the frame size.
+        await new Promise(resolve=>setTimeout(resolve,80));
       } finally {
-        window.setResizable(false);
+        if(!window.isDestroyed())window.setResizable(false);
       }
     }
   });
