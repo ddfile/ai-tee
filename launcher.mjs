@@ -1,9 +1,11 @@
 import {readGameCommand,commandHelp,commandDirectory,commandError,commandText,createCommandLanguages} from './game-commands.mjs';
 import {safeSkinCommandLink} from './game-skin-command.mjs';
+import {createLauncherAccount} from './launcher-account.mjs';
+import {accountCopy} from './ai-tee-account-copy.mjs';
 import { followGameLog } from './follow-game.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell, safeStorage } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +20,7 @@ import { checkDdfileConnection, connectionSnapshot, connectionSummary, parseGame
 let window, session, lastDiagnostic, following, selectedLog;
 let closing = false;
 let launcherLanguage = 'en';
+let accountClient,requestedAiChat=true;
 const here = name => fileURLToPath(new URL(name, import.meta.url));
 const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
 const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
@@ -26,7 +29,7 @@ function show(state, message) {
   if (state === 'online' && session) session.onlineMessage = message;
   if (!window.isDestroyed()) window.webContents.send('status', { state, message,
     summary: state === 'online' ? connectionSummary(session) : null,
-    following: Boolean(following), diagnostic: state !== 'stopping' && Boolean(lastDiagnostic) });
+    following: Boolean(following),aiChat:session?.aiChat, diagnostic: state !== 'stopping' && Boolean(lastDiagnostic) });
 }
 
 function recordAnswerFailure(active, started, phase, response, code) {
@@ -77,15 +80,19 @@ async function enableFollowing(address, password, code, nickname, guests) {
         try {
           await stop();
           if (following !== mode || closing) return;
-          if (Date.now() - mode.started >= 3600000) {
+          if (!accountClient?.snapshot().account&&Date.now() - mode.started >= 3600000) {
             endFollowing();
             show('error', 'Access code expired. Get a new code to follow.');
             return;
           }
           mode.address = mode.next;
+          if(accountClient?.snapshot().account)mode.code=await accountClient.credential();
           const secret = mode.address === address ? password : '';
           password = '';
           await connect(mode.address, secret, mode.code, mode.nickname, mode.guests);
+        } catch {
+          endFollowing();
+          show('error', accountCopy[launcherLanguage].verification);
         } finally { mode.switching = false; }
       })();
     });
@@ -190,12 +197,14 @@ async function connect(address, password, code, ownerNickname, guests) {
     });
     const request = payload => active.leaseRequest(payload, AbortSignal.any([active.abort.signal, AbortSignal.timeout(12000)]));
     const refreshRoster = async action => {
-      const response = await request(action === 'claim' ? { action, guests, ownerNickname } : { action });
+      const response = await request(action === 'claim' ? { action, guests, ownerNickname,aiChat:requestedAiChat } : { action });
       if (response.status === 401 || response.status === 403) throw new Error('access_denied');
       if (response.status === 409) throw new Error(action === 'claim' ? 'server_occupied' : 'lease_lost');
       const data = await response.json();
       if (!response.ok || !Array.isArray(data.nicks) || typeof data.session !== 'string') throw new Error('roster_unavailable');
       active.memberNicks = new Set(Array.isArray(data.memberNicks) ? data.memberNicks : []);
+      active.aiChat=typeof data.aiChat==='boolean'?data.aiChat:true;
+      active.renewAfter=Number.isInteger(data.renewAfter)&&data.renewAfter>=60&&data.renewAfter<=180?data.renewAfter*1000:120000;
       credential = data.session;
       return new Set(data.nicks);
     };
@@ -209,7 +218,7 @@ async function connect(address, password, code, ownerNickname, guests) {
     const renewLease = async () => {
       if (session !== active || active.stopping || active.abort.signal.aborted) return;
       const before = connectionSummary(active);
-      let delay = 30000;
+      let delay = active.renewAfter;
       try {
         const response = await request({ action: 'renew' });
         if (session !== active || active.stopping || active.abort.signal.aborted) return;
@@ -230,7 +239,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         if (session !== active || active.stopping || active.abort.signal.aborted) return;
         if (error.message !== 'renew_unavailable') active.renewalResult = error.name === 'TimeoutError' ? 'timeout' : 'network_error';
         active.renewalFailures = (active.renewalFailures || 0) + 1;
-        if (performance.now() - lastRenewed >= 90000) {
+        if (performance.now() - lastRenewed >= 300000) {
           void stop('AI Tee could not reach DDFile to renew the server session. Reconnect to continue.', 'error', 'renewal_unavailable');
           return;
         }
@@ -239,7 +248,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       if (before !== connectionSummary(active) && active.online) show('online', active.onlineMessage || 'Connected');
       active.leaseTimer = setTimeout(renewLease, delay);
     };
-    active.leaseTimer = setTimeout(renewLease, 30000);
+    active.leaseTimer = setTimeout(renewLease, active.renewAfter);
     active.rosterTimer = setInterval(async () => {
       try { active.nicks = await refreshRoster('roster'); }
       catch (error) {
@@ -411,15 +420,15 @@ async function connect(address, password, code, ownerNickname, guests) {
           if (!['en','ru','de','zh','auto'].includes(language)) reply = commandHelp('language',commandLanguage);
           else {
             commandLanguages.set(client_id,name,language);
-            commandLanguage = language === 'auto' ? command.language||launcherLanguage : language;
-            reply = language==='auto'?commandText(commandLanguage,'Command language: AUTO (launcher default).','Язык команд: АВТО (язык лаунчера).','Befehlssprache: AUTO (Launcher-Sprache).','指令语言：自动（启动器默认语言）。'):
+            commandLanguage = language === 'auto' ? command.language||'en' : language;
+            reply = language==='auto'?commandText(commandLanguage,'Command language: AUTO (current command).','Язык команд: АВТО (по текущей команде).','Befehlssprache: AUTO (aktueller Befehl).','指令语言：自动（跟随当前指令）。'):
               commandText(commandLanguage,'Command language: ','Язык команд: ','Befehlssprache: ','指令语言：') + language.toUpperCase();
           }
         } else if (command.name === 'reset') {
           active.conversations.delete(conversationKey);
           reply = commandText(commandLanguage,'Conversation cleared.','Контекст диалога сброшен.','Gesprächskontext gelöscht.','对话上下文已清除。');
         } else if (command.name === 'cmdlist') reply = commandDirectory(command.args.toLowerCase(),commandLanguage);
-        else if (command.name === 'about') reply = commandText(commandLanguage,
+        else if (command.name === 'about') reply = 'AI Tee '+app.getVersion()+' · '+commandText(commandLanguage,
           'AI Tee by DDFile. DDNet, DDStats, DDRank, DDFile, Wiki and client releases. /cmdlist',
           'AI Tee от DDFile. DDNet, DDStats, DDRank, DDFile, Wiki и релизы клиентов. /cmdlist',
           'AI Tee von DDFile. DDNet, DDStats, DDRank, DDFile, Wiki und Client-Releases. /cmdlist',
@@ -459,7 +468,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         sendSecond(second);
         return;
       }
-      if (stopwatchCommand && active.nicks.has(name)) {
+      if (stopwatchCommand && (active.nicks.has(name)||command?.name==='stopwatch')) {
         // Capture the time at the command, independently of AI reply cooldowns.
         if (!active.stopwatchCommands) active.stopwatchCommands = new Map();
         const now = performance.now();
@@ -515,7 +524,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       const availableThreads = replyTranslation ? [...translationThreads.values()].filter(item =>
         item.whisper === whisper && item.to === name && item.targetId === client_id &&
         item.until > Date.now() && (!replyTranslation.recipient || replyTranslation.recipient === item.from)) : [];
-      const authorized = active.nicks.has(name);
+      const authorized = active.nicks.has(name)||Boolean(command&&!command.error);
       if (!authorized && !availableThreads.length &&
         !(confirmsTranslation && translationDrafts.get(client_id)?.sender === name)) return;
       const reportCommand = authorized ? readGameReport(question) : null;
@@ -789,6 +798,10 @@ async function connect(address, password, code, ownerNickname, guests) {
             const code = typeof data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(data.error) ? data.error : 'http_error';
             saveFailure('http_response', response, code);
           }
+          if (typeof data.reply==='string' && ['game_ai_disabled','ask_game_owner_limit','ask_game_actor_limit'].includes(data.error)) {
+            say(nickname+': '+data.reply);
+            return;
+          }
           if (translation) {
             if (response.status === 429) translationNotice('Translation limit reached.', 'Лимит переводов исчерпан.');
             else translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
@@ -907,15 +920,21 @@ async function connect(address, password, code, ownerNickname, guests) {
 }
 
 const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
-const launcherHeights = { compact: 665, follow: 755 };
+const launcherHeights = { compact: 790, follow: 875 };
 let checkingConnection = false;
 app.whenReady().then(async () => {
   window = new BrowserWindow({
-    width:460,height:launcherHeights.compact,resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
+    width:460,height:Math.min(launcherHeights.compact,screen.getPrimaryDisplay().workArea.height),resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
     webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
   });
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  accountClient=createLauncherAccount({path:join(app.getPath('userData'),'launcher-account.json'),cipher:safeStorage,openBrowser:url=>shell.openExternal(url),notify:value=>{if(!window.isDestroyed())window.webContents.send('account',value);}});
+  ipcMain.handle('account-state',event=>trusted(event)?accountClient.snapshot():null);
+  ipcMain.handle('account-sign-in',async(event,language)=>{if(!trusted(event)||session||following)return;await accountClient.signIn(language);});
+  ipcMain.handle('account-refresh',async event=>{if(trusted(event))await accountClient.refresh();});
+  ipcMain.handle('account-sign-out',async event=>{if(!trusted(event))return;endFollowing();await stop();await accountClient.signOut();});
+  void accountClient.refresh().catch(()=>{});
   ipcMain.handle('size-for-follow-mode', (event, enabled) => {
     if (!trusted(event) || closing || typeof enabled !== 'boolean') return;
     const bounds = window.getBounds();
@@ -931,14 +950,18 @@ app.whenReady().then(async () => {
       }
     }
   });
-  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow,language} = {}) => {
+  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow,language,aiChat} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
         typeof password === 'string' && password.length <= 128 &&
-        typeof code === 'string' && /^[\w.-]{1,700}$/.test(code) &&
+        typeof code === 'string' && (!code||/^[\w.-]{1,700}$/.test(code)) &&
         typeof nickname === 'string' && nickname.length <= 32 &&
         Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32)) {
       if (session || following || closing) return;
       launcherLanguage = /^(en|ru|de|zh)$/.test(language || '') ? language : 'en';
+      requestedAiChat=aiChat!==false;
+      try{if(accountClient.snapshot().account)code=await accountClient.credential();}
+      catch{show('error',commandText(launcherLanguage,'Sign in to a verified DDFile account.','Войди в верифицированный аккаунт DDFile.','Melde dich bei einem verifizierten DDFile-Konto an.','请登录已验证的 DDFile 账号。'));return;}
+      if(!code)return;
       if (follow === true && !selectedLog && hasDdnetLog(defaultDdnetLog())) selectedLog = defaultDdnetLog();
       if (follow === true && (!selectedLog || !nickname)) {
         show('error', 'Select the DDNet log and enter your in-game name.');
@@ -972,7 +995,8 @@ app.whenReady().then(async () => {
     try {
       const readActive = active?.claimed && !active.stopping;
       // Use the existing session credential in the main process. Never return it through IPC.
-      const idleCode = !active ? mode?.code || code.trim() : '';
+      const idleCode = !active ? (accountClient?.snapshot().account
+        ? await accountClient.credential().catch(()=> '') : mode?.code || code.trim()) : '';
       const codeValid = /^[\w.-]{1,700}$/u.test(idleCode);
       const request = readActive
         ? () => active.leaseRequest({ action: 'health' }, AbortSignal.any([active.abort.signal, AbortSignal.timeout(8000)]))
@@ -1030,6 +1054,7 @@ app.whenReady().then(async () => {
     if (closing) return;
     event.preventDefault();
     closing = true;
+    accountClient.cancel();
     void stop().finally(() => window.destroy());
   });
   await window.loadFile(here('launcher.html'));

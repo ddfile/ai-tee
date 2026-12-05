@@ -69,3 +69,9 @@ main > p { margin:8px 0; }
 #connection-note, #connection-message { font-size:12px; line-height:1.4; }
 #connection-check form { display:flex; justify-content:flex-end; margin-top:11px; }
 #close-connection { flex:none; padding:5px 10px; }
+.account-card{padding:9px 11px;margin-bottom:10px;border:1px solid #373943;border-radius:7px;background:#23252a}
+#account-status{font-size:12px;line-height:1.4;overflow-wrap:anywhere;margin-bottom:7px}
+.account-buttons{display:flex;gap:7px}.account-buttons button{padding:6px;font-size:12px}
+.ai-mode{display:flex;align-items:center;gap:7px;margin:8px 0 4px}.ai-mode input{width:auto;margin:0}
+#ai-mode-hint{display:block;font-size:11px;line-height:1.4}
+#manual-access{margin-bottom:8px}#manual-access summary{color:#b4b6be;cursor:pointer;font-size:12px;margin-bottom:8px}

@@ -8,6 +8,12 @@
 <header><div><span>DDFile</span><h1>AI Tee</h1></div><select id="language" aria-label="Language"><option value="en">EN</option><option value="de">DE</option><option value="ru">RU</option><option value="zh">简中</option></select></header>
 <div id="status" role="status">Ready to connect</div>
 <button id="copy-diagnostic" type="button" hidden></button>
+<section class="account-card" aria-label="DDFile account">
+  <div id="account-status" role="status"></div>
+  <div class="account-buttons"><button id="account-login" type="button"></button><button id="account-refresh" type="button" hidden></button><button id="account-logout" type="button" hidden></button></div>
+  <label class="ai-mode"><input id="ai-chat" type="checkbox" disabled><span id="ai-mode-label"></span></label>
+  <small id="ai-mode-hint"></small>
+</section>
 <form>
 <div class="follow-card">
   <label class="follow-toggle"><input type="checkbox" id="follow" aria-controls="follow-settings"><span id="follow-text">Follow me</span></label>
@@ -19,8 +25,10 @@
 <label><span data-copy="server">DDNet server</span> <small id="address-optional" data-copy="optional" hidden>optional</small><input id="address" placeholder="hostname:8303" maxlength="260" required></label>
 <div class="optional-fields"><label><span data-copy="password">Server password</span> <small data-copy="optional">optional</small><input id="password" type="password" maxlength="128" autocomplete="off"></label>
 <label><span data-copy="nickname">Your in-game name</span><input id="nickname" maxlength="32" placeholder="For auto-disconnect"></label></div>
-<label for="code"><span data-copy="code">DDFile access code</span> <small data-copy="member">Member required</small></label>
+<details id="manual-access"><summary id="manual-access-label"></summary>
+<label for="code"><span data-copy="code">DDFile access code</span></label>
 <div class="code-field"><input id="code" required type="password" maxlength="700" autocomplete="off"><button type="button" id="open-code" data-copy="getCode">Get code</button></div>
+</details>
 
 <label><span data-copy="guests">Guest nicknames</span> <small data-copy="guestHint">optional, up to 8</small><input id="guests" maxlength="264" placeholder="Exact in-game nicknames"></label>
 <div class="buttons"><button id="connect" data-copy="connect">Connect</button><button id="disconnect" data-copy="disconnect" type="button" disabled>Disconnect</button></div>

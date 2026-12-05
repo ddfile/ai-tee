@@ -171,7 +171,10 @@ export function createCommandLanguages() {
     get(id,name,fallback='en',command) {
       const entry=entries.get(id);
       if(entry&&entry.name!==name)entries.delete(id);
-      return command?.language || (entry?.name===name?entry.language:fallback);
+      // AUTO follows the command being sent, independently of launcher UI or
+      // any earlier natural-language message. English names are language-neutral
+      // only when the player explicitly selected a reply language.
+      return command?.language || (entry?.name===name?entry.language:command?'en':fallback);
     },
     set(id,name,language) {
       if(!valid(id,name)||!['en','ru','de','zh','auto'].includes(language))return false;

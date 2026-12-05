@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.6.70",
+  "version": "0.6.71",
   "private": true,
   "type": "module",
   "scripts": {
@@ -40,7 +40,9 @@
       "game-commands.mjs",
       "game-skin-command.mjs",
       "game-clan-command.mjs",
-      "game-command-locales.mjs"
+      "game-command-locales.mjs",
+      "launcher-account.mjs",
+      "ai-tee-account-copy.mjs"
     ],
     "win": {
       "icon": "ai-tee.ico",

@@ -1,4 +1,5 @@
 import { connectionCopy, connectionSummaryCopy, labels, translateStatus } from './launcher-copy.js';
+import {accountCopy} from './ai-tee-account-copy.mjs';
 
 const address = document.querySelector('#address');
 const password = document.querySelector('#password');
@@ -69,6 +70,19 @@ let message = { key: 'ready' };
 let updateMessage = '';
 let available = null;
 let version = '';
+let accountState={state:'signed_out',account:null},activeConnection=false,activeAiChat;
+const login=document.querySelector('#account-login'),logout=document.querySelector('#account-logout'),refreshAccount=document.querySelector('#account-refresh'),aiChat=document.querySelector('#ai-chat');
+function renderAccount(){
+  const c=accountCopy[locale],a=accountState.account,pending=accountState.state==='pending';
+  login.textContent=c.login;logout.textContent=c.logout;refreshAccount.textContent=c.refresh;
+  login.hidden=Boolean(a);login.disabled=pending||activeConnection;logout.hidden=!a&&!pending;refreshAccount.hidden=!a;refreshAccount.disabled=activeConnection;
+  const error=accountState.error;
+  const mode=activeConnection&&typeof activeAiChat==='boolean'?activeAiChat:a?.aiChat;
+  document.querySelector('#account-status').textContent=pending?c.pending+' · '+accountState.challenge:error?(error==='secure_storage_unavailable'?c.storage:error==='login_timeout'?c.timeout:c.unavailable):a?a.name+' · '+(!a.verified?c.verification:mode?c.chat+' · '+a.dailyLimit+' '+c.unit:c.commands):c.signedOut;
+  aiChat.disabled=activeConnection||!a?.aiChat;document.querySelector('#ai-mode-label').textContent=c.mode;document.querySelector('#ai-mode-hint').textContent=c.hint;
+  document.querySelector('#manual-access-label').textContent=c.manual;
+  code.required=false;nickname.required=Boolean(a)||follow.checked;
+}
 let checkState = '';
 let connectionHealth;
 const copy = key => labels[locale][key];
@@ -119,6 +133,7 @@ function renderText() {
   updates.textContent = available ? copy('download') + ' ' + available : copy('check');
   updateStatus.textContent = updateMessage ? copy(updateMessage) : version ? 'v' + version : '';
   renderConnection();
+  renderAccount();
 }
 language.addEventListener('change', () => {
   locale = language.value;
@@ -162,35 +177,43 @@ checkConnection.addEventListener('click', async () => {
   }
 });
 void window.tee.version().then(value => { version = value; renderText(); });
+window.tee.onAccount(value=>{const changed=value.account?.id!==accountState.account?.id;accountState=value;if(changed||!value.account?.aiChat)aiChat.checked=Boolean(value.account?.aiChat);renderAccount();});
+void window.tee.account().then(value=>{accountState=value;aiChat.checked=Boolean(value.account?.aiChat);renderAccount();});
+login.addEventListener('click',()=>void window.tee.signIn(locale).catch(()=>{}));
+logout.addEventListener('click',()=>void window.tee.signOut().catch(()=>{}));
+refreshAccount.addEventListener('click',()=>void window.tee.refreshAccount().catch(()=>{}));
 renderText();
 function setStatus(next) { message = next; renderText(); }
 diagnostic.addEventListener('click', async () => {
   diagnosticState = await window.tee.copyDiagnostic().catch(() => false) ? 1 : 2;
   renderText();
 });
-window.tee.onStatus(({state,message,summary,diagnostic: available,following}) => {
+window.tee.onStatus(({state,message,summary,diagnostic: available,following,aiChat:sessionAi}) => {
   diagnostic.hidden = !available;
   diagnosticState = 0;
   const active = state === 'connecting' || state === 'online' || state === 'waiting';
+  activeConnection=active||state==='stopping';
+  activeAiChat=sessionAi;
   setStatus({text:message,summary});
   status.dataset.state = state;
   address.disabled = password.disabled = code.disabled = nickname.disabled = guests.disabled = connect.disabled = active || state === 'stopping';
   follow.disabled = chooseLog.disabled = active || following || state === 'stopping';
   disconnect.disabled = !active && !following;
+  renderAccount();
 });
 document.querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
   const secret = password.value;
   password.value = '';
   const access = code.value.trim();
-  if (!/^[\w.-]{1,700}$/.test(access)) { setStatus({key:'badCode'}); return; }
+  if (!accountState.account&&!/^[\w.-]{1,700}$/.test(access)) { document.querySelector('#manual-access').open=true;setStatus({key:'badCode'}); return; }
   const guestNames = [...new Set(guests.value.split(',').map(name => name.trim()).filter(Boolean))];
   if (guestNames.length > 8 || guestNames.some(name => name.length > 32)) {
     setStatus({key:'badGuests'});
     return;
   }
   code.value = '';
-  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked,locale);
+  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked,locale,accountState.account?aiChat.checked:undefined);
 });
 disconnect.addEventListener('click', () => void window.tee.disconnect());
 

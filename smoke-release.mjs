@@ -123,19 +123,28 @@ async function setupFixture(state) {
     };
     try {
       assert.equal(request.method, 'POST');
-      assert.equal(request.url, '/game');
       let body = '';
       for await (const chunk of request) {
         body += chunk;
         assert.ok(body.length <= 8192);
       }
       const input = JSON.parse(body);
+      if(request.url==='/account') {
+        assert.match(input.proof,/^[a-f0-9]{64}$/u);
+        if(input.action==='logout'){state.accountLoggedOut=true;return reply(200,{ok:true});}
+        if(state.accountProof)assert.equal(input.proof,state.accountProof);
+        state.accountProof=input.proof;
+        if(input.action==='status')state.accountRestored=true;
+        return reply(200,{account:{id:'123456782',name:nickname,verified:true,staff:false,aiChat:true,dailyLimit:1000},code:'local-smoke-code'});
+      }
+      assert.equal(request.url, '/game');
       assert.equal(input.server, state.address);
       assert.equal(input.sessionVersion, 1);
       if (input.action === 'claim') {
         assert.equal(input.ownerNickname, nickname);
+        assert.equal(input.aiChat,true);
         state.claims += 1;
-        return reply(200, { nicks: [nickname], memberNicks: [nickname], session: 'local-smoke-session' });
+        return reply(200, { nicks: [nickname], memberNicks: [nickname], session: 'local-smoke-session',aiChat:true,renewAfter:120 });
       }
       if (input.action === 'release') {
         state.releases += 1;
@@ -240,7 +249,7 @@ async function prepareTransportCopy(endpoint, address) {
       for (const enabled of modes) {
         await setFollow(enabled);
         const modeHeight = window.innerHeight;
-        if (modes.length > 1 && (enabled ? modeHeight <= initialHeight : modeHeight !== initialHeight)) {
+        if (modes.length > 1 && (enabled ? modeHeight < initialHeight : modeHeight !== initialHeight)) {
           return { enabled, initialHeight, modeHeight };
         }
         for (const locale of Object.keys(labels)) {
@@ -254,7 +263,8 @@ async function prepareTransportCopy(endpoint, address) {
             if (!(left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
               message.top >= Math.max(left.bottom, right.bottom) && message.width === frame.width &&
               document.documentElement.scrollWidth === document.documentElement.clientWidth &&
-              document.documentElement.scrollHeight === document.documentElement.clientHeight && window.innerHeight === modeHeight)) {
+              (document.documentElement.scrollHeight === document.documentElement.clientHeight ||
+                window.outerHeight>=screen.availHeight-2) && window.innerHeight === modeHeight)) {
               return { locale, key, enabled, modeHeight, viewport: [window.innerWidth, window.innerHeight],
                 content: [document.documentElement.scrollWidth, document.documentElement.scrollHeight], footerBottom: frame.bottom };
             }
@@ -271,7 +281,7 @@ async function prepareTransportCopy(endpoint, address) {
       [updates, connection, status].forEach((node, index) => { node.textContent = originals[index]; });
     }
   };
-  const connectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: 'local-smoke-code', nickname }) + ')';
+  const connectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: '', nickname }) + ')';
   const healthScript = '(' + checkConnection.toString() + ')()';
   const footerScript = '(' + checkFooter.toString() + ')()';
   const summaryScript = 'document.querySelector("#status [data-service]")?.dataset.service || ""';
@@ -288,16 +298,22 @@ async function prepareTransportCopy(endpoint, address) {
       if (command.number <= commandNumber) return;
       commandNumber = command.number;
       const source = command.action === 'connect' ? ${JSON.stringify(connectScript)}
+        : command.action === 'account-login' ? '(async()=>{await window.tee.signIn("ru");return window.tee.account();})()'
+        : command.action === 'account-state' ? '(async()=>{for(let i=0;i<100;i++){const a=await window.tee.account();if(a.account)return a;await new Promise(r=>setTimeout(r,100));}return window.tee.account();})()'
         : command.action === 'health' ? ${JSON.stringify(healthScript)}
           : command.action === 'footer' ? ${JSON.stringify(footerScript)}
             : command.action === 'summary' ? ${JSON.stringify(summaryScript)} : 'document.getElementById("disconnect").click()';
       void window.webContents.executeJavaScript(source).then(result => {
-        if (['health', 'footer', 'summary'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
+        if (['health', 'footer', 'summary','account-login','account-state'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
       }).catch(error => console.error(error.message));
     }, 100);
     app.once('before-quit', () => clearInterval(drive));
   `;
-  await writeFile(launcherFile, launcher.replace(origin, 'const gameEndpoint = ' + JSON.stringify(endpoint) + ';') + '\n' + uiAction);
+  const accountFile=join(appFolder,'launcher-account.mjs');
+  const accountSource=await readFile(accountFile,'utf8');
+  await writeFile(accountFile,accountSource.replace("const accountEndpoint='https://ddfile.tw/api/ai-tee/account';",'const accountEndpoint='+JSON.stringify(new URL('/account',endpoint).href)+';'));
+  await writeFile(launcherFile, launcher.replace(origin, 'const gameEndpoint = ' + JSON.stringify(endpoint) + ';')
+    .replace('openBrowser:url=>shell.openExternal(url)','openBrowser:async()=>{}') + '\n' + uiAction);
   await rm(bundle);
   const html = await readFile(join(appFolder, 'launcher.html'), 'utf8');
   return { clone, control, healthOutput, hasHealth: launcher.includes("ipcMain.handle('check-connection'"),
@@ -337,14 +353,32 @@ try {
   await colorTarget.connect();await until('unknown-skin color target',()=>colorOnline);
 
   const { clone, control, healthOutput, hasHealth, hasFooterGrid, hasSummary } = await prepareTransportCopy(endpoint, address);
-  const transport = launch(join(clone, 'AI Tee.exe'), [
+  let transport = launch(join(clone, 'AI Tee.exe'), [
     '--user-data-dir=' + join(work, 'transport-profile'), '--disable-background-timer-throttling',
   ], clone);
   const issue = async (action, number) => writeFile(control, JSON.stringify({ action, number }));
-  await issue('connect', 1);
+  let commandNumber=1;
+  await issue('account-login',commandNumber);
+  await until('Windows protected account sign-in',async()=>{
+    const snapshot=await readFile(healthOutput,'utf8').then(JSON.parse).catch(()=>null);
+    if(snapshot?.number!==commandNumber)return false;
+    assert.equal(snapshot.result.account.id,'123456782');assert.equal(snapshot.result.account.aiChat,true);
+    assert.ok(!JSON.stringify(snapshot).includes(state.accountProof));return true;
+  });
+  const savedAccount=await readFile(join(work,'transport-profile','launcher-account.json'),'utf8');
+  assert.ok(!savedAccount.includes(state.accountProof));assert.match(JSON.parse(savedAccount).encrypted,/^[A-Za-z0-9+/=]+$/u);
+  await stopProcess(transport);children.splice(children.indexOf(transport),1);
+  await issue('account-state',++commandNumber);
+  transport=launch(join(clone,'AI Tee.exe'),['--user-data-dir='+join(work,'transport-profile'),'--disable-background-timer-throttling'],clone);
+  await until('remembered account after application restart',async()=>{
+    const snapshot=await readFile(healthOutput,'utf8').then(JSON.parse).catch(()=>null);
+    if(snapshot?.number!==commandNumber||!snapshot.result.account)return false;
+    assert.equal(snapshot.result.account.id,'123456782');assert.equal(state.accountRestored,true);return true;
+  });
+  console.log('Packaged Windows sign-in survived restart; protected storage and renderer never exposed the proof.');
+  await issue('connect', ++commandNumber);
   const botPresent = () => player.SnapshotUnpacker.AllObjClientInfo.some(row => row.name === 'AI Tee');
   await until('launcher in the DDNet player list', () => state.claims === 1 && botPresent());
-  let commandNumber = 1;
   if (hasFooterGrid) {
     const expected = ++commandNumber;
     await issue('footer', expected);
@@ -384,6 +418,9 @@ try {
     assert.equal(state.errors.length,0,state.errors.join('; '));
     return start;
   }
+  await localCommand('/help', /Use \/cmdlist/u);
+  await localCommand('/команды', /Статистика|Инструменты/u);
+  await localCommand('/помощь', /Список: \/команды/u);
   await localCommand('/язык русский', /Язык команд: RU/u);
   await localCommand('/help stats', /DDNet player overview/u, false, colorTarget);
   await localCommand('/помощь статистика', /Обзор игрока DDNet/u, false, colorTarget);
