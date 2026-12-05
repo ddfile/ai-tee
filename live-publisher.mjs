@@ -329,6 +329,7 @@ export function createLivePublisher({ mirror, getAccess, recoveryPath, notify = 
       clearTimeout(retryTimer);
       await job;
       if (record) await exclusive(finish);
+      if (!record && state.phase === 'prepared') update({ phase: 'idle', players: [], error: '' });
       clearTimeout(timer);
       shuttingDown = false;
     },
