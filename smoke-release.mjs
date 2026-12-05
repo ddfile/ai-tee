@@ -100,6 +100,7 @@ async function verifyStartup() {
       const old = JSON.parse(asar.extractFile(join(appDirectory, 'resources', 'app.asar'), 'package.json'));
       assert.equal(old.version, '0.6.75');
       await execute(resolve(installer), ['/S', '--updated'], { windowsHide: true, timeout: 60000 });
+      asar.uncache(join(appDirectory, 'resources', 'app.asar'));
       const current = JSON.parse(asar.extractFile(join(appDirectory, 'resources', 'app.asar'), 'package.json'));
       assert.equal(current.version, '0.7.0');
       console.log('Existing AI Tee 0.6.75 upgraded in place to DDFile Launcher.');
