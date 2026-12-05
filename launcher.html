@@ -11,8 +11,10 @@
   <button id="tab-live" type="button" role="tab" aria-selected="false" aria-controls="workspace-live" tabindex="-1">LIVE</button>
 </div>
 <section id="workspace-ai" role="tabpanel" aria-labelledby="tab-ai">
-<div id="status" role="status">Ready to connect</div>
-<button id="copy-diagnostic" type="button" hidden></button>
+<div class="connection-status">
+  <div id="status" role="status">Ready to connect</div>
+  <button id="copy-diagnostic" type="button" hidden></button>
+</div>
 <section class="account-card" aria-label="DDFile account">
   <div id="account-status" role="status"></div>
   <div class="account-buttons"><button id="account-login" type="button"></button><button id="account-refresh" type="button" hidden></button><button id="account-logout" type="button" hidden></button></div>
@@ -28,9 +30,9 @@
 <div class="follow-card">
   <label class="follow-toggle"><input type="checkbox" id="follow" aria-controls="follow-settings"><span id="follow-text">Follow me</span></label>
   <div id="follow-settings" hidden>
-    <div class="log-picker"><code id="log-file">%APPDATA%\DDNet\ai-tee-ddnet.log</code><button type="button" id="choose-log">Browse…</button></div>
     <details id="follow-guide" name="connection-settings">
       <summary id="follow-guide-label"></summary>
+      <div class="log-picker"><code id="log-file">%APPDATA%\DDNet\ai-tee-ddnet.log</code><button type="button" id="choose-log">Browse…</button></div>
       <p class="follow-guide"><span id="follow-help"></span><code>logfile ai-tee-ddnet.log; loglevel 1</code><span id="follow-restart"></span></p>
     </details>
   </div>
