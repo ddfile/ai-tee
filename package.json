@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -24,7 +24,9 @@
     "productName": "DDFile Launcher",
     "executableName": "AI Tee",
     "artifactName": "DDFile-Launcher-Setup-${version}-win-${arch}.${ext}",
-    "extraResources": ["ddnet-live-mirror.ps1"],
+    "extraResources": [
+      "ddnet-live-mirror.ps1"
+    ],
     "files": [
       "launcher.mjs",
       "preload.cjs",

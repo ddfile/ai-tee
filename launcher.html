@@ -18,7 +18,7 @@
   <div class="account-buttons"><button id="account-login" type="button"></button><button id="account-refresh" type="button" hidden></button><button id="account-logout" type="button" hidden></button></div>
   <label class="ai-mode"><input id="ai-chat" type="checkbox" disabled><span id="ai-mode-label"></span></label>
   <small id="ai-mode-hint"></small>
-  <details id="manual-access">
+  <details id="manual-access" name="connection-settings">
     <summary id="manual-access-label"></summary>
     <label for="code"><span data-copy="code">DDFile access code</span></label>
     <div class="code-field"><input id="code" form="game-connection" type="password" maxlength="700" autocomplete="off"><button type="button" id="open-code" data-copy="getCode">Get code</button></div>
@@ -29,34 +29,46 @@
   <label class="follow-toggle"><input type="checkbox" id="follow" aria-controls="follow-settings"><span id="follow-text">Follow me</span></label>
   <div id="follow-settings" hidden>
     <div class="log-picker"><code id="log-file">%APPDATA%\DDNet\ai-tee-ddnet.log</code><button type="button" id="choose-log">Browse…</button></div>
-    <details id="follow-guide">
+    <details id="follow-guide" name="connection-settings">
       <summary id="follow-guide-label"></summary>
       <p class="follow-guide"><span id="follow-help"></span><code>logfile ai-tee-ddnet.log; loglevel 1</code><span id="follow-restart"></span></p>
     </details>
   </div>
 </div>
 <div class="optional-fields">
-<label><span data-copy="server">DDNet server</span> <small id="address-optional" data-copy="optional" hidden>optional</small><input id="address" placeholder="hostname:8303" maxlength="260" required></label>
-<label><span data-copy="nickname">Your in-game name</span><input id="nickname" maxlength="32" placeholder="For auto-disconnect"></label>
+<label class="connection-field">
+  <span><span data-copy="server">DDNet server</span> <small id="address-optional" data-copy="optional" hidden>optional</small></span>
+  <input id="address" placeholder="hostname:8303" maxlength="260" required>
+</label>
+<label class="connection-field">
+  <span data-copy="nickname">Your in-game name</span>
+  <input id="nickname" maxlength="32" placeholder="For auto-disconnect">
+</label>
 </div>
-<details id="connection-options" name="game-options">
+<details id="connection-options" name="connection-settings">
   <summary id="connection-options-label"></summary>
-  <input id="kog-code" type="password" maxlength="120" autocomplete="off" aria-labelledby="connection-options-label" aria-describedby="kog-code-hint">
-  <small id="kog-code-hint"></small>
-</details>
-<details id="other-options" name="game-options">
-  <summary id="other-options-label"></summary>
   <div class="optional-fields">
-  <label><span data-copy="password">Server password</span><input id="password" type="password" maxlength="128" autocomplete="off"></label>
-  <label><span data-copy="guests">Guest nicknames</span> <small id="guest-limit"></small><input id="guests" maxlength="264" placeholder="Exact in-game nicknames"></label>
+    <label class="connection-field">
+      <span id="kog-code-label"></span>
+      <input id="kog-code" type="password" maxlength="120" autocomplete="off" aria-describedby="kog-code-hint">
+    </label>
+    <label class="connection-field">
+      <span data-copy="password">Server password</span>
+      <input id="password" type="password" maxlength="128" autocomplete="off">
+    </label>
   </div>
+  <small id="kog-code-hint"></small>
+  <label class="connection-field">
+    <span><span data-copy="guests">Guest nicknames</span> <small id="guest-limit"></small></span>
+    <input id="guests" maxlength="264" placeholder="Exact in-game nicknames">
+  </label>
 </details>
 
 <div class="buttons"><button id="connect" data-copy="connect">Connect</button><button id="disconnect" data-copy="disconnect" type="button" hidden disabled>Disconnect</button></div>
 </form>
 <div class="workspace-footer">
   <p><code>AI Tee: /help</code> <span data-copy="chat">in public chat</span></p>
-  <button id="check-connection" class="quiet-button" type="button" aria-haspopup="dialog"></button>
+  <button id="check-connection" class="check-button" type="button" aria-haspopup="dialog"></button>
 </div>
 </section>
 <section id="workspace-live" role="tabpanel" aria-labelledby="tab-live" hidden>
@@ -84,7 +96,7 @@
 </section>
 <footer class="launcher-footer">
   <span id="update-status" role="status"></span>
-  <button id="updates" type="button"></button>
+  <button id="updates" class="check-button" type="button"></button>
 </footer>
 
 </main>

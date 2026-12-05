@@ -102,7 +102,8 @@ async function verifyStartup() {
       await execute(resolve(installer), ['/S', '--updated'], { windowsHide: true, timeout: 60000 });
       asar.uncache(join(appDirectory, 'resources', 'app.asar'));
       const current = JSON.parse(asar.extractFile(join(appDirectory, 'resources', 'app.asar'), 'package.json'));
-      assert.equal(current.version, '0.7.0');
+      const source = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
+      assert.equal(current.version, source.version);
       console.log('Existing AI Tee 0.6.75 upgraded in place to DDFile Launcher.');
     } else await execute(resolve(installer), ['/S', '/D=' + appDirectory], { windowsHide: true, timeout: 60000 });
   }
@@ -277,7 +278,9 @@ async function prepareTransportCopy(endpoint, address) {
             status.textContent = labels[locale][key];
             const fitted = await fit();
             const [left, right, frame] = [status, updates, footer].map(node => node.getBoundingClientRect());
-            if (!(fitted && left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
+            const check = connection.getBoundingClientRect();
+            if (!(fitted && check.width === right.width && check.height === right.height && check.right === right.right &&
+              left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
               frame.bottom <= innerHeight && document.documentElement.scrollWidth === document.documentElement.clientWidth &&
               document.documentElement.scrollHeight === document.documentElement.clientHeight &&
               (!expanded || window.innerHeight > compactHeight))) {
