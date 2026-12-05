@@ -5,6 +5,7 @@ import {accountCopy} from './ai-tee-account-copy.mjs';
 import { followGameLog } from './follow-game.mjs';
 import { createKogDirectory, isLocalSpectator, normalizeKogCode, validKogCode, waitForKogSpectator } from './kog-login.mjs';
 import { createLiveMirror } from './live-mirror.mjs';
+import { createLivePublisher } from './live-publisher.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell, safeStorage } from 'electron';
@@ -1004,22 +1005,41 @@ app.whenReady().then(async () => {
     notify: value => { if (!window.isDestroyed()) window.webContents.send('live-state', value); },
   });
   await liveMirror.restore();
+  let lastAccount = '';
+  accountClient=createLauncherAccount({
+    path:join(app.getPath('userData'),'launcher-account.json'),cipher:safeStorage,
+    openBrowser:url=>shell.openExternal(url),
+    notify:value=>{
+      if (lastAccount !== (value.account?.id || '')) {
+        lastAccount = value.account?.id || '';
+        livePublisher.accountChanged();
+        if (lastAccount) void livePublisher.restore().catch(() => {});
+      }
+      if (!window.isDestroyed()) window.webContents.send('account',value);
+    },
+  });
+  const livePublisher = createLivePublisher({
+    mirror: liveMirror, getAccess: () => accountClient.liveAccess(),
+    recoveryPath: join(app.getPath('userData'), 'live-broadcast.json'),
+    notify: value => { if (!window.isDestroyed()) window.webContents.send('live-broadcast', value); },
+  });
   let askingAboutLive = false;
   async function confirmLiveStop() {
     if (askingAboutLive) return false;
     askingAboutLive = true;
     try {
-      if (!await liveMirror.hasOpenBroadcast()) return true;
+      const native = livePublisher.busy();
+      if (!native && !await liveMirror.hasOpenBroadcast()) return true;
       const t = (en,ru,de,zh) => commandText(launcherLanguage,en,ru,de,zh);
       const answer = await dialog.showMessageBox(window, {
         type: 'warning',
         message: t('LIVE is still in progress', 'Эфир ещё не завершён', 'LIVE läuft noch', '直播仍在进行'),
-        detail: t('Stop LIVE on DDFile and wait for the replay to finish before stopping the helper.',
+        detail: native ? t('End the broadcast and save the replay before leaving.', 'Заверши эфир и сохрани повтор перед выходом.', 'Beende den Stream und speichere die Wiederholung vor dem Schließen.', '退出前结束直播并保存回放。') : t('Stop LIVE on DDFile and wait for the replay to finish before stopping the helper.',
           'Останови эфир на DDFile и дождись сохранения повтора перед отключением помощника.',
           'Beende LIVE auf DDFile und warte, bis die Wiederholung gespeichert ist.',
           '请先在 DDFile 停止直播并等待回放保存。'),
         buttons: [t('Keep running','Оставить включённым','Weiterlaufen lassen','继续运行'),
-          t('Stop helper','Остановить помощник','Helfer beenden','停止助手')],
+          native ? t('End broadcast','Завершить эфир','Stream beenden','结束直播') : t('Stop helper','Остановить помощник','Helfer beenden','停止助手')],
         defaultId: 0, cancelId: 0,
       });
       return answer.response === 1;
@@ -1029,14 +1049,12 @@ app.whenReady().then(async () => {
     if (trusted(event) && ['en','ru','de','zh'].includes(language)) launcherLanguage = language;
   });
   ipcMain.handle('live-state', event => trusted(event) ? liveMirror.snapshot() : null);
-  ipcMain.handle('live-start', event => {
-    if (trusted(event) && !closing) return liveMirror.start();
-  });
-  ipcMain.handle('live-stop', async event => {
-    if (trusted(event) && !closing && await confirmLiveStop()) return liveMirror.stop();
-  });
+  ipcMain.handle('live-broadcast-state', event => trusted(event) ? livePublisher.snapshot() : null);
+  ipcMain.handle('live-prepare', event => trusted(event) && !closing ? livePublisher.prepare() : null);
+  ipcMain.handle('live-publish', (event, input) => trusted(event) && !closing ? livePublisher.start(input) : null);
+  ipcMain.handle('live-end', event => trusted(event) && !closing ? livePublisher.stop() : null);
   ipcMain.handle('live-choose-folder', async (event, kind) => {
-    if (!trusted(event) || closing || !['source','folder'].includes(kind)) return null;
+    if (!trusted(event) || closing || livePublisher.busy() || !['source','folder'].includes(kind)) return null;
     const status = liveMirror.snapshot();
     if (!['idle','error'].includes(status.phase)) return null;
     const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'],
@@ -1047,7 +1065,7 @@ app.whenReady().then(async () => {
     return null;
   });
   ipcMain.handle('live-auto-source', event => {
-    if (trusted(event) && !closing) return liveMirror.setSource('');
+    if (trusted(event) && !closing && !livePublisher.busy()) return liveMirror.setSource('');
   });
   ipcMain.handle('live-open-folder', async event => {
     if (!trusted(event) || closing) return false;
@@ -1056,14 +1074,13 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('live-open-site', (event, page) => {
     if (!trusted(event) || closing) return;
-    if (page === 'account') return shell.openExternal('https://ddfile.tw/account');
+    if (page === 'watch') return shell.openExternal('https://ddfile.tw/live');
     if (page === 'guide') return shell.openExternal('https://ddfile.tw/how-it-works#stream-members');
   });
-  accountClient=createLauncherAccount({path:join(app.getPath('userData'),'launcher-account.json'),cipher:safeStorage,openBrowser:url=>shell.openExternal(url),notify:value=>{if(!window.isDestroyed())window.webContents.send('account',value);}});
   ipcMain.handle('account-state',event=>trusted(event)?accountClient.snapshot():null);
-  ipcMain.handle('account-sign-in',async(event,language)=>{if(!trusted(event)||session||following)return;await accountClient.signIn(language);});
+  ipcMain.handle('account-sign-in',async(event,language)=>{if(!trusted(event)||session||following||(livePublisher.busy()&&livePublisher.snapshot().phase!=='pending'))return;await accountClient.signIn(language);});
   ipcMain.handle('account-refresh',async event=>{if(trusted(event))await accountClient.refresh();});
-  ipcMain.handle('account-sign-out',async event=>{if(!trusted(event))return;endFollowing();await stop();await accountClient.signOut();});
+  ipcMain.handle('account-sign-out',async event=>{if(!trusted(event))return;endFollowing();await Promise.all([stop(),livePublisher.shutdown()]);await liveMirror.stop();await accountClient.signOut();});
   void accountClient.refresh().catch(()=>{});
   ipcMain.handle('fit-content', (event, contentHeight) => {
     if (!trusted(event) || closing || !Number.isInteger(contentHeight) || contentHeight < 100 || contentHeight > 1600) return;
@@ -1178,7 +1195,8 @@ app.whenReady().then(async () => {
     if (closing || !await confirmLiveStop()) return;
     closing = true;
     endFollowing();
-    await Promise.all([stop(), liveMirror.stop()]);
+    await Promise.all([stop(), livePublisher.shutdown()]);
+    await liveMirror.stop();
     await accountClient.close();
     autoUpdater.quitAndInstall(true, true);
   });
@@ -1196,7 +1214,8 @@ app.whenReady().then(async () => {
       closing = true;
       endFollowing();
       accountClient.cancel();
-      await Promise.all([stop(), liveMirror.stop()]);
+      await Promise.all([stop(), livePublisher.shutdown()]);
+    await liveMirror.stop();
       await accountClient.close();
       window.destroy();
     })().catch(() => { closing = false; });

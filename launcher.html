@@ -76,24 +76,37 @@
   <div class="live-card">
     <div id="live-status" role="status"></div>
     <p id="live-detail"></p>
+    <code id="live-command" hidden>cl_auto_demo_record 1</code>
     <p id="live-file" hidden></p>
   </div>
-  <div class="live-folder">
-    <div><strong id="live-folder-label"></strong><code id="live-path"></code></div>
-    <button id="live-open-folder" type="button"></button>
-  </div>
-  <details id="live-settings" name="live-options">
-    <summary id="live-settings-label"></summary>
-    <div class="live-settings-actions"><button id="live-choose-folder" type="button"></button>
-      <button id="live-choose-source" type="button"></button>
-      <button id="live-auto-source" type="button" hidden></button></div>
-    <small id="live-source-path"></small>
-  </details>
-  <div class="buttons">
+  <form id="live-form" hidden>
+    <label class="connection-field">
+      <span id="live-title-label"></span>
+      <input id="live-title" minlength="2" maxlength="80" required>
+    </label>
+    <label id="live-player-field" hidden><span id="live-player-label"></span><select id="live-player"></select></label>
+    <label class="live-test"><input id="live-test" type="checkbox"><span id="live-test-label"></span></label>
+  </form>
+  <div class="buttons live-controls">
     <button class="primary-button" id="live-toggle" type="button"></button>
-    <button id="live-account" type="button"></button>
+    <button id="live-secondary" type="button" hidden></button>
   </div>
-  <div class="workspace-footer"><p id="live-browser-note"></p><button id="live-guide" class="quiet-button" type="button"></button></div>
+  <div class="live-bottom">
+    <details id="live-settings">
+      <summary id="live-settings-label"></summary>
+      <div class="live-folder">
+        <div><strong id="live-folder-label"></strong><code id="live-path"></code></div>
+        <button id="live-open-folder" type="button"></button>
+      </div>
+      <div class="live-settings-actions">
+        <button id="live-choose-folder" type="button"></button>
+        <button id="live-choose-source" type="button"></button>
+        <button id="live-auto-source" type="button" hidden></button>
+      </div>
+      <small id="live-source-path"></small>
+    </details>
+    <button id="live-guide" class="quiet-button" type="button"></button>
+  </div>
 </section>
 <footer class="launcher-footer">
   <span id="update-status" role="status"></span>

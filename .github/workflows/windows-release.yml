@@ -40,9 +40,9 @@ jobs:
             throw "DDNet smoke server checksum does not match the pinned release"
           }
           Expand-Archive -LiteralPath $ddnetZip -DestinationPath $ddnetRoot
-          $previous = Join-Path $env:RUNNER_TEMP 'AI-Tee-Setup-0.6.75-win-x64.exe'
-          Invoke-WebRequest 'https://github.com/ddfile/ddfile-launcher/releases/download/v0.6.75/AI-Tee-Setup-0.6.75-win-x64.exe' -OutFile $previous
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $previous).Hash -ine 'b4183b5e8fae8a20b37d3bc754b63cf8da20010f42e3a16589ead9258f2ee796') {
+          $previous = Join-Path $env:RUNNER_TEMP 'DDFile-Launcher-Setup-0.7.1-win-x64.exe'
+          Invoke-WebRequest 'https://github.com/ddfile/ddfile-launcher/releases/download/v0.7.1/DDFile-Launcher-Setup-0.7.1-win-x64.exe' -OutFile $previous
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $previous).Hash -ine 'e5cebe97b062f8d292e72d3010db0576ef0cf5b842f463070da2bf8ade532fac') {
             throw "Previous launcher installer checksum does not match the pinned release"
           }
           node smoke-release.mjs --installer $env:RELEASE_ASSET --previous-installer $previous --ddnet-dir (Join-Path $ddnetRoot 'DDNet-20.1.1-win64')

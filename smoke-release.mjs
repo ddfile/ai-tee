@@ -98,13 +98,13 @@ async function verifyStartup() {
     if (previousInstaller) {
       await execute(resolve(previousInstaller), ['/S', '/D=' + appDirectory], { windowsHide: true, timeout: 60000 });
       const old = JSON.parse(asar.extractFile(join(appDirectory, 'resources', 'app.asar'), 'package.json'));
-      assert.equal(old.version, '0.6.75');
+      assert.equal(old.version, '0.7.1');
       await execute(resolve(installer), ['/S', '--updated'], { windowsHide: true, timeout: 60000 });
       asar.uncache(join(appDirectory, 'resources', 'app.asar'));
       const current = JSON.parse(asar.extractFile(join(appDirectory, 'resources', 'app.asar'), 'package.json'));
       const source = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
       assert.equal(current.version, source.version);
-      console.log('Existing AI Tee 0.6.75 upgraded in place to DDFile Launcher.');
+      console.log('DDFile Launcher 0.7.1 upgraded in place.');
     } else await execute(resolve(installer), ['/S', '/D=' + appDirectory], { windowsHide: true, timeout: 60000 });
   }
   const debugPort = await freeTcpPort();
@@ -144,6 +144,35 @@ async function setupFixture(state) {
         assert.ok(body.length <= 8192);
       }
       assert.ok(!body.includes(kogTestCode), 'KoG code must stay out of requests to DDFile.');
+      if (request.url === '/api/live/launcher') {
+        assert.equal(JSON.parse(body).proof, state.accountProof);
+        return reply(200, { ticket: 'smoke-live-ticket', players: ['aitsmoke'], userId: '123456782', expiresIn: 900 });
+      }
+      if (request.url.startsWith('/fixture-live/')) {
+        assert.equal(request.headers['x-ddfile-live-ticket'], 'smoke-live-ticket');
+        const replay = request.headers['x-ddfile-live-replay'];
+        const command = request.url.split('/').at(-1);
+        if (command === 'claim') {
+          const payload = JSON.parse(body);
+          assert.equal(payload.title, 'Fixture test stream');
+          assert.equal(payload.playerId, 'aitsmoke');
+          assert.equal(payload.test, true);
+          state.broadcast = replay;
+          return reply(200, { replayId: replay, test: true, live: { startedAt: Math.floor(Date.now()/1000) } });
+        }
+        assert.equal(replay,state.broadcast);
+        if (command === 'snapshot') {
+          assert.ok(body.includes('TWDEMO'));
+          state.snapshot = true;
+          return reply(200, { live: { mapName: 'Launcher smoke' } });
+        }
+        if (command === 'release') {
+          state.broadcastReleased = true;
+          return reply(200, { ok: true });
+        }
+        assert.equal(command, 'heartbeat');
+        return reply(200, {});
+      }
       const input = JSON.parse(body);
       if(request.url==='/account') {
         assert.match(input.proof,/^[a-f0-9]{64}$/u);
@@ -338,7 +367,8 @@ async function prepareTransportCopy(endpoint, address) {
           : command.action === 'footer' ? ${JSON.stringify(footerScript)}
             : command.action === 'summary' ? ${JSON.stringify(summaryScript)}
             : command.action === 'live-start' ? 'document.getElementById("tab-live").click();document.getElementById("live-toggle").click()'
-            : command.action === 'live-stop' ? 'document.getElementById("live-toggle").click()'
+            : command.action === 'live-publish' ? 'document.getElementById("live-title").value="Fixture test stream";document.getElementById("live-test").checked=true;document.getElementById("live-toggle").click()'
+            : command.action === 'live-stop'  ? 'document.getElementById("live-toggle").click()'
             : command.action === 'live-state' ? '(async()=>{for(let i=0;i<60;i++){const current=await window.tee.liveState();if(["ready","error"].includes(current.phase))return current;await new Promise(r=>setTimeout(r,120));}return window.tee.liveState();})()'
             : command.action === 'ai-tab' ? 'document.getElementById("tab-ai").click()' : 'document.getElementById("disconnect").click()';
       void window.webContents.executeJavaScript(source).then(result => {
@@ -356,6 +386,7 @@ async function prepareTransportCopy(endpoint, address) {
   await writeFile(launcherFile, launcher.replace(origin, 'const gameEndpoint = ' + JSON.stringify(endpoint) + ';')
     .replace(kogDirectory, 'const isKogServer = createKogDirectory((_url, options) => fetch(' + localDirectory + ', options));')
     .replace('restrictedFolders: [process.env.LOCALAPPDATA, process.env.SystemRoot],', 'restrictedFolders: [],')
+    .replace('mirror: liveMirror, getAccess:', 'mirror: liveMirror, endpoint: ' + JSON.stringify(new URL('/fixture-live/', endpoint).href) + ', getAccess:')
     .replace('openBrowser:url=>shell.openExternal(url)','openBrowser:async()=>{}') + '\n' + uiAction);
   await rm(bundle);
   const html = await readFile(join(appFolder, 'launcher.html'), 'utf8');
@@ -403,7 +434,9 @@ try {
   await mkdir(join(work, 'transport-profile'));
   await writeFile(join(work, 'transport-profile', 'live-mirror.json'), JSON.stringify({ source: liveSource, folder: liveOutbox }));
   const playerDemo = 'Launcher smoke_2026-01-01_00-00-00.demo';
-  await writeFile(join(liveSource, playerDemo), Buffer.alloc(4096, 7));
+  const demo = Buffer.alloc(4096, 7);
+  demo.write("TWDEMO");
+  await writeFile(join(liveSource, playerDemo), demo);
   let transport = launch(join(clone, 'AI Tee.exe'), [
     '--user-data-dir=' + join(work, 'transport-profile'), '--disable-background-timer-throttling',
   ], clone);
@@ -448,7 +481,7 @@ try {
   await issue('live-start', ++commandNumber);
   await until('packaged LIVE helper mirrors a demo', async () => {
     const copied = await readFile(join(liveOutbox, 'live.demo')).catch(() => null);
-    return copied?.length === 4096 && copied[0] === 7;
+    return copied?.length === 4096 && copied.subarray(0, 6).toString() === 'TWDEMO';
   });
   assert.equal(state.releases, 0);
   assert.ok(botPresent());
@@ -462,14 +495,18 @@ try {
     assert.equal(result.result.file, playerDemo);
     return true;
   });
+  if (state.broadcast) throw Error('Preparing LIVE must not start a broadcast.');
+  await issue('live-publish', ++commandNumber);
+  await until('native launcher publishes a test snapshot', () => state.snapshot === true);
   await issue('live-stop', ++commandNumber);
+  await until('native launcher releases the test stream', () => state.broadcastReleased === true);
   await until('LIVE helper exits through its stop signal', async () => {
     try { await readFile(join(liveOutbox,'mirror-status.json')); return false; }
     catch { return true; }
   });
   assert.ok(botPresent());
   await issue('ai-tab', ++commandNumber);
-  console.log('Packaged LIVE helper copied a demo and stopped while AI Tee stayed connected.');
+  console.log('Packaged LIVE prepared the recording, streamed a test snapshot and ended while AI Tee stayed connected.');
   if (hasHealth) {
     for (const replyTone of ['pass', 'fail']) {
       const expected = ++commandNumber;

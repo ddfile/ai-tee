@@ -90,7 +90,9 @@ export function createLiveMirror({ documents, appData, settingsPath, script,
       if (run !== instance || instance.stopping) return;
       const name = /^name=([^\r\n]+)$/mu.exec(meta)?.[1]?.trim().slice(0, 180) || '';
       const bytes = file?.size || 0;
-      publish({ phase: bytes >= 256 ? 'ready' : 'waiting', file: name, bytes, error: '' });
+      const recordedAt = Date.parse(/^mtime=([^\r\n]+)$/mu.exec(meta)?.[1] || '');
+      const fresh = Number.isFinite(recordedAt) && Date.now() - recordedAt < 120000;
+      publish({ phase: bytes >= 256 && fresh ? 'ready' : 'waiting', file: name, bytes, error: '' });
     } finally { instance.reading = false; }
   }
 

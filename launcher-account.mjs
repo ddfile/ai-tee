@@ -80,6 +80,19 @@ export function createLauncherAccount({path,cipher,openBrowser,notify=()=>{},fet
         if(attempt===generation){proof='';challenge='';emit('signed_out','login_timeout');}
       }catch(e){if(attempt===generation){proof='';challenge='';emit('error',e.message);}throw e;}
     },
+    async liveAccess(){
+      if(!proof)throw Error('signed_out');
+      const currentProof=proof,currentGeneration=generation;
+      const response=await fetcher(new URL('/api/live/launcher',accountEndpoint),{
+        method:'POST',redirect:'error',headers:{'content-type':'application/json'},
+        body:JSON.stringify({proof:currentProof}),signal:AbortSignal.timeout(12000),
+      });
+      if(currentProof!==proof||currentGeneration!==generation)throw Error('signed_out');
+      const input=await response.json().catch(()=>null);
+      if(!response.ok)throw Error(input?.error||'live_access_unavailable');
+      if(typeof input?.ticket!=='string'||!Array.isArray(input.players)||!/^\d{8,32}$/u.test(input.userId||''))throw Error('live_access_unavailable');
+      return input;
+    },
     async credential(){await this.refresh();if(!account?.verified||!code)throw Error('verification_required');return code;},
     async signOut(){
       ++generation;

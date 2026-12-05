@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -39,6 +39,10 @@
       "connection-health.mjs",
       "kog-login.mjs",
       "live-mirror.mjs",
+      "live-publisher.mjs",
+      "live-flow.js",
+      "live-flow-copy.js",
+      "live-demo-window.js",
       "ai-tee.ico",
       "game-chat.mjs",
       "game-skin-color-intent.mjs",

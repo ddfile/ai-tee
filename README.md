@@ -1,20 +1,19 @@
 # DDFile Launcher
 
-DDFile Launcher runs AI Tee and prepares recordings for DDFile LIVE on Windows. AI Tee connects to a game server as a chat assistant in spectator mode.
+DDFile Launcher runs AI Tee and broadcasts DDFile LIVE on Windows. AI Tee connects to a game server as a chat assistant in spectator mode.
 
 Download and run the Windows x64 installer from [GitHub Releases](https://github.com/ddfile/ddfile-launcher/releases). See the [DDFile guide](https://ddfile.tw/how-it-works#guide-ai-tee) for setup and game commands. Sign in through DDFile in the launcher and confirm in your browser. Windows remembers the sign-in; an access code remains available as a fallback. Verified DDFile accounts can start commands-only sessions. AI chat requires separate permission for the launcher owner; verified players and up to eight selected guests share the owner's daily AI budget. Exact commands do not run a model. Manage permissions and saved launcher sign-ins at [DDFile](https://ddfile.tw/ai-tee). Use Check for updates in the launcher to install later versions. Portable builds through 0.6.6 require one installation before in-app updates are available. The installer is unsigned.
 
 ## DDFile LIVE
 
-Open **LIVE**, start the helper and join a map with automatic demo recording
-enabled. The helper copies the growing demo into **DDNet-live** and keeps track
-of map changes and replay parts. Open the LIVE controls in your DDFile account
-to start the broadcast. When the browser asks for a folder, pick the one shown
-in the launcher and select `live.demo`. Stop the broadcast on DDFile and
-wait for the replay before stopping the helper.
+Sign in to DDFile in the **LIVE** tab. Join a map with automatic demo recording
+enabled and select **Prepare LIVE**. Once the recording is ready, name the stream
+and select **Go live**. Select **End broadcast** to save the replay. The launcher
+can reuse your existing DDNet-live folder and run AI Tee during the broadcast.
 
-The LIVE tab can use an existing DDNet-live folder. AI Tee and the LIVE
-helper can run together. [LIVE guide](https://ddfile.tw/how-it-works#stream-members)
+Use **Test stream** for a broadcast whose notifications go through the DDFile
+test channel. Test streams are visible in the player and have no published replay.
+[LIVE guide](https://ddfile.tw/how-it-works#stream-members)
 
 ## Chat commands
 

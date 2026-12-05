@@ -139,3 +139,17 @@ main > p { margin:5px 0; }
 .live-settings-actions{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 4px}
 .live-settings-actions button{padding:5px 7px;font-size:12px}
 #live-source-path{display:block;overflow-wrap:anywhere;font-size:11px}
+
+.live-controls { margin-top:8px; }
+.live-bottom { position:relative; margin-top:8px; }
+.live-bottom > button { position:absolute; top:0; right:0; }
+#live-settings { margin:0; }
+#live-settings summary { width:fit-content; max-width:calc(100% - 100px); padding:5px 0; }
+#live-settings[open] .live-folder { margin-top:5px; }
+#live-command { display:block; margin-top:6px; font-size:12px; }
+#live-form .connection-field { margin-bottom:7px; }
+#live-player-field { display:flex; align-items:center; gap:8px; margin-bottom:7px; font-size:12px; }
+#live-player { max-width:70%; background:#23252a; color:inherit; padding:4px 6px; border:1px solid #41434b; border-radius:6px; }
+.live-test { display:flex; align-items:center; gap:7px; margin:0; font-size:12px; color:#bbc0c9; font-weight:400; }
+.live-test input { width:auto; margin:0; accent-color:#ff9f38; }
+#live-status[data-phase=live] { color:#9cdaab; }
