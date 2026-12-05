@@ -1,6 +1,7 @@
 import { skinColorRequest } from './game-skin-color-intent.mjs';
 import {commandText} from './game-commands.mjs';
 import {readSkinArguments} from './game-skin-command.mjs';
+import {readClanArguments} from './game-clan-command.mjs';
 
 const limit = 124;
 
@@ -314,6 +315,22 @@ export function localSkinCommand(command,authorId,players,authorInfo,lang='en') 
   if(request.mode==='auto'&&!matches.length)return {lookup:request};
   if(matches.length!==1)return {reply:matches.length>1?copy('Several players have that exact nickname.','Несколько игроков с таким точным ником.','Mehrere Spieler haben diesen exakten Namen.','有多位玩家使用此确切昵称。'):copy('That player is not visible on this server.','Не вижу этого игрока на текущем сервере.','Dieser Spieler ist auf diesem Server nicht sichtbar.','当前服务器看不到该玩家。')};
   return {reply:snapshotSkinAnswer(matches[0],{colors:request.mode==='colors',own,copy})};
+}
+
+export function localClanCommand(command,authorId,players,authorInfo,lang='en') {
+  if(command?.name!=='clan')return null;
+  const copy=(en,ru,de,zh)=>commandText(lang,en,ru,de,zh);
+  let request;
+  try{request=readClanArguments(command.args);}catch{return {reply:copy('Invalid command. /help clan','Ошибка в команде. /help clan','Ungültiger Befehl. /help clan','指令格式有误。/help clan')};}
+  const own=!request.query,matches=own&&authorInfo?.id===authorId?[authorInfo]:players.filter(p=>own?p.id===authorId:p.name===request.query);
+  if(request.mode!=='player') {
+    const tag=request.query||matches[0]?.clan;
+    return typeof tag==='string'&&tag.trim()&&[...tag].length<=32&&!/[\p{Cc}\p{Cf}]/u.test(tag)?{tag}:
+      {reply:copy('Your clan tag is unavailable. Add a tag: /clan online Tag','Твой тег не указан. Укажи тег: /clan online Тег','Dein Clan-Tag fehlt. Gib ein Tag an: /clan online Tag','你的战队标签不可用，请指定：/clan online 标签')};
+  }
+  if(matches.length!==1)return {reply:copy('No unique visible player with that exact nickname.','Не вижу одного игрока с таким точным ником.','Kein eindeutiger sichtbarer Spieler mit diesem exakten Namen.','未找到使用此确切昵称的唯一可见玩家。')};
+  const player=matches[0];
+  return {reply:player.name+' · '+copy('Clan: ','Клан: ','Clan: ','战队：')+(typeof player.clan==='string'?player.clan||copy('none','не указан','keiner','无'):copy('unavailable','нет данных','nicht verfügbar','不可用'))};
 }
 
 function splitAtWord(text, size) {

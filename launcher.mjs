@@ -11,7 +11,7 @@ import tw from 'teeworlds';
 import updater from 'electron-updater';
 import { gameChatLines, gameServerAnswer, gameWhisperLine, readGameTimer, readGameTranslation, readTranslationReply,
   readTranslationPreference, readLastChatTranslation, recentTranslationText, pickGameMap, readStopwatch, createGameStopwatches,
-  readGameReport,localSkinCommand } from './game-chat.mjs';
+  readGameReport,localSkinCommand,localClanCommand } from './game-chat.mjs';
 import { createGameDnd, createGameGreetings, trackOwner, ownerLeftInChat, gameJoinName } from './owner-session.mjs';
 import { checkDdfileConnection, connectionSnapshot, connectionSummary, parseGameAddress } from './connection-health.mjs';
 
@@ -354,6 +354,7 @@ async function connect(address, password, code, ownerNickname, guests) {
       const continuesReply = saved?.name === name && saved.remaining && Date.now() - saved.at < 600000 &&
         /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim());
       const confirmsTranslation = whisper && /^send[.!]?$/iu.test(message.trim());
+      const toolContinuation=saved?.name===name&&saved.dialogue?.kind==='game-command-tool'&&Date.now()-saved.dialogue.at<600000&&/^(?:AI Tee:\s*)?(?:more|next|ещ[её]|дальше|mehr|weiter|更多|下一页)[.!?。！？ ]*$/iu.test(message.trim());
       const ready = Date.now() - (active.lastReply || 0) >= (watchChoice || confirmsTranslation || continuesReply ? 1000 : 4500) && !active.pending;
       if (!whisper && !watchChoice && !/^AI Tee:\s*\S/i.test(message)) {
         if (!dnd.size) return;
@@ -440,7 +441,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         active.lastReply = Date.now();
         return;
       }
-      const listContinuation = saved?.name === name && ['game-command-list','game-command-skin'].includes(saved.dialogue?.kind) &&
+      const listContinuation = saved?.name === name && ['game-command-list','game-command-skin','game-command-tool'].includes(saved.dialogue?.kind) &&
         Date.now() - saved.dialogue.at < 600000 && saved.dialogue.hasMore;
       if (command?.name === 'more' && !continuesReply && !listContinuation) {
         say(formatReply(commandText(commandLanguage,'No further reply.','Продолжения нет.','Keine weitere Antwort.','没有更多回复。'))[0]);
@@ -627,16 +628,17 @@ async function connect(address, password, code, ownerNickname, guests) {
         player.id !== localId && typeof player.name === 'string' && player.name.trim());
       const skinSelection = saved?.name===name&&saved.dialogue?.kind==='game-command-skin'&&Date.now()-saved.dialogue.at<600000&&command?.name==='skin'&&/^[1-4]$/u.test(command.args);
       const skinCommand = !translation&&!skinSelection?localSkinCommand(command,client_id,visiblePlayers,author.ClientInfo,commandLanguage):null;
+      const clanCommand = !translation?localClanCommand(command,client_id,visiblePlayers,author.ClientInfo,commandLanguage):null;
       const shortcuts = {map:'current map',skin:'my skin',clan:'my clan'};
       const shortcut = question.toLowerCase();
-      const serverAnswer = skinCommand?.reply || !translation && gameServerAnswer(Object.hasOwn(shortcuts, shortcut) ? shortcuts[shortcut] : question,
+      const serverAnswer = clanCommand?.reply || skinCommand?.reply || !translation && gameServerAnswer(Object.hasOwn(shortcuts, shortcut) ? shortcuts[shortcut] : question,
         client_id, visiblePlayers, active.mapName, author.ClientInfo);
       if (serverAnswer) {
         const previous = active.conversations.get(conversationKey);
         if (previous?.name === name) delete previous.feedbackReceipt;
         active.lastReply = Date.now();
         const page={},[first, second] = formatReply(serverAnswer,page);
-        if(skinCommand)active.conversations.set(conversationKey,{name,history:[],dialogue:null,at:Date.now(),remaining:page.remaining});
+        if(skinCommand||clanCommand)active.conversations.set(conversationKey,{name,history:[],dialogue:null,at:Date.now(),remaining:page.remaining});
         say(first);
         sendSecond(second);
         return;
@@ -756,7 +758,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
             ...(translation ? { action: 'translate', language: translation.language, recipient: translation.recipient, whisper, relay: thread?.token }
-              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command||watchChoice ? {commandLanguage} : {}) }) }),
+              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command||watchChoice||toolContinuation ? {commandLanguage} : {}),...(clanCommand?.tag?{commandClan:clanCommand.tag}:{}) }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;

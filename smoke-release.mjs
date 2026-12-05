@@ -154,6 +154,7 @@ async function setupFixture(state) {
       assert.equal(input.question, step.question);
       if (step.map) assert.equal(input.mapName, step.map);
       if (step.commandLanguage) assert.equal(input.commandLanguage, step.commandLanguage);
+      if (step.commandClan) assert.equal(input.commandClan,step.commandClan);
       if (step.previousQuestion) assert.equal(input.history.at(-2)?.content, step.previousQuestion);
       if (step.feedbackReceipt) assert.equal(input.feedbackReceipt, step.feedbackReceipt);
       if (step.priorDialogue) assert.deepEqual(input.dialogue, step.priorDialogue);
@@ -322,7 +323,7 @@ try {
   await until('local DDNet map startup', () => /found \d+ maps for maplist/iu.test(ddnetServer.output), 15000);
   let playerOnline = false;
   player = new Client(loopback, port, nickname, { identity: {
-    name: nickname, clan: '', skin: 'default', country: -1, use_custom_color: 0, color_body: 0, color_feet: 0,
+    name: nickname, clan: 'OwnerClan', skin: 'default', country: -1, use_custom_color: 0, color_body: 0, color_feet: 0,
   } });
   let currentMap;
   player.on('map_change', ({ map_name }) => { currentMap = map_name; });
@@ -330,7 +331,7 @@ try {
   player.on('message', message => chat.push(message));
   await player.connect();
   await until('local DDNet player', () => playerOnline && currentMap === firstMap);
-  const colorIdentity={name:'ColorTarget',clan:'',skin:'unlisted_colors_68',country:-1,use_custom_color:1,color_body:1572863,color_feet:0xff807f};
+  const colorIdentity={name:'ColorTarget',clan:'ToolClan',skin:'unlisted_colors_68',country:-1,use_custom_color:1,color_body:1572863,color_feet:0xff807f};
   colorTarget=new Client(loopback,port,colorIdentity.name,{identity:colorIdentity});
   let colorOnline=false;colorTarget.on('connected',()=>{colorOnline=true;});
   await colorTarget.connect();await until('unknown-skin color target',()=>colorOnline);
@@ -397,6 +398,7 @@ try {
   assert.ok(!chat.slice(colorStart).some(row=>row.team===0&&/Hue 32\.5|Hue 360\.0/u.test(row.message)));
   colorTarget.game.ChangePlayerInfo({...colorIdentity,use_custom_color:0});
   await localCommand('/colors ColorTarget', /цвета скина по умолчанию/u);
+  await localCommand('/clan ColorTarget', /ColorTarget.*Клан: ToolClan/u);
   console.log('Packaged command language, directory pagination, /more and unknown commands passed.');
 
   async function expectSummary(expected) {
@@ -440,6 +442,14 @@ try {
   const skinDialogue={kind:'game-command-skin',actor:nickname,args:'by +KZ',offset:0,excluded:[],shown:['skin:'+'a'.repeat(64)],hasMore:false,at:Date.now()};
   await exchange('/skin by +KZ', { question:'/skin by +KZ', reply:'Skin author fixture.',dialogue:skinDialogue,commandLanguage:'ru' },true);
   await exchange('/skin 1', {question:'/skin 1',reply:'https://ddnet.org/skins/skin/default.png',skinLink:'https://ddnet.org/skins/skin/default.png',priorDialogue:skinDialogue,commandLanguage:'ru'},true);
+  await exchange('/map ddnet anima',{question:'/map ddnet anima',reply:'Map detail fixture.',commandLanguage:'ru'});
+  await exchange('/mapstats anima records',{question:'/mapstats anima records',reply:'Map stats fixture.',commandLanguage:'ru'});
+  await exchange('/progress solo',{question:'/progress solo',reply:'Progress fixture.',commandLanguage:'ru'});
+  await exchange('/activity today',{question:'/activity today',reply:'Daily activity fixture.',commandLanguage:'ru'});
+  const partnerDialogue={kind:'game-command-tool',actor:nickname,command:'partners',args:'',offset:0,hasMore:true,at:Date.now()};
+  await exchange('/partners',{question:'/partners',reply:'Partner list fixture.',dialogue:partnerDialogue,commandLanguage:'ru'});
+  await exchange('/more',{question:'/more',reply:'Next partners fixture.',priorDialogue:partnerDialogue,commandLanguage:'ru'});
+  await exchange('/clan online',{question:'/clan online',reply:'Online clan fixture.',commandClan:'OwnerClan',commandLanguage:'ru'});
   await localCommand('/reset', /Контекст диалога сброшен/u, true);
   await exchange(question, { question, reply: 'Fixture record: 12.34.', map: firstMap, dialogue, receipt: 'fixture-public-answer' });
   if (hasSummary) await expectSummary('replyWorking');

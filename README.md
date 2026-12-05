@@ -40,6 +40,16 @@ search. `/next` and `/more` page results; a result number returns a source link.
 `/skip 2` rejects one candidate while preserving the search. Catalog colors are
 search hints; current player colors come directly from the server snapshot.
 
+Version 0.6.69 adds `/map`, `/mapstats`, `/progress`, `/activity`, `/partners`
+and `/clan`. Map lookups preserve project/category and exact catalog identities.
+Progress distinguishes completed, unfinished and unavailable source records.
+Activity defaults to the last seven UTC calendar days, using DDNet daily whole
+hours; absent days are not zero and zero hours may include shorter activity.
+Partners are frequent shared-finish names from DDNet or explicitly DDStats.
+Clan player lookups use the current game snapshot; online/maps/servers/activity
+use the public server list, counting visible nicknames rather than membership.
+`/next` and `/more` retain the player and search scope for paginated results.
+
 ## Build from source
 
 On Windows with Node.js 24 and npm, run:
