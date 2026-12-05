@@ -3,10 +3,22 @@ import {commandAlias,commandNameLanguage,localizedCommandName,commandWord,localC
 export {localizedCommandName,commandUsage} from './game-command-locales.mjs';
 const row = (name, group, usage, en, ru, de, zh) => ({name,group,usage,text:{en,ru,de,zh}});
 export const GAME_COMMANDS = [
+  row("wiki","tools","/wiki question","Search the DDNet Wiki","Поиск в DDNet Wiki","DDNet-Wiki durchsuchen","搜索 DDNet Wiki"),
+  row("bind","tools","/bind action","Verified bind instructions","Проверенные инструкции для биндов","Geprüfte Bind-Anleitungen","已核实的绑定说明"),
+  row("version","tools","/version [ddnet|tclient|bestclient|frametee]","Latest published client version and changes","Последняя версия клиента и изменения","Neueste Client-Version und Änderungen","最新已发布客户端版本及改动"),
+  row("news","tools","/news [ddnet|ddfile] [topic]","Official announcements and history","Официальные новости и история","Offizielle Neuigkeiten und Geschichte","官方新闻与历史"),
+  row("streams","community","/streams [live|all]","Current Twitch streams or channel directory","Стримы сейчас или каталог Twitch","Aktuelle Twitch-Streams oder Kanalverzeichnis","当前 Twitch 直播或频道目录"),
+  row("developers","community","/developers [ddnet|tclient|bestclient|frametee]","Confirmed technical team and contributors","Подтверждённая техкоманда и участники разработки","Bestätigtes Technikteam und Mitwirkende","已确认的技术团队与贡献者"),
+  row("files","community","/files [player]","Public DDFile recordings for a player","Публичные записи игрока в DDFile","Öffentliche DDFile-Aufnahmen eines Spielers","玩家的公开 DDFile 录像"),
+  row("updates","community","/updates [player] [teehistorian|files]","Public file and result change history","Публичная история файлов и результатов","Öffentliche Datei- und Ergebnisänderungen","公开文件和成绩变更历史"),
   row('rank','stats','/rank [player] [map]','DDNet map rank','Место на карте DDNet','DDNet-Kartenrang','DDNet 地图排名'),
   row('teamrank','stats','/teamrank [player] [map]','DDNet team map rank','Командное место на карте','DDNet-Teamrang der Karte','地图团队排名'),
-  row('rankpoints','stats','/rankpoints [player]','Global Rank points and position','Rank points и общее место','Globale Rank-Punkte und Platz','总 Rank 积分及排名'),
-  row('teampoints','stats','/teampoints [player]','Global Team Rank points and position','Team Rank points и общее место','Globale Team-Rank-Punkte und Platz','总 Team Rank 积分及排名'),
+  row('points','stats','/points [player] [category]','Completion points and position','Очки прохождений и место','Abschlusspunkte und Platz','通关积分及排名'),
+  row('top','maps','/top [map] [rank|team]','Five current DDNet map records','Пять текущих рекордов карты DDNet','Fünf aktuelle DDNet-Kartenrekorde','当前 DDNet 地图的前五条纪录'),
+  row('teamtop','maps','/teamtop [map]','Five current team map records','Пять текущих командных рекордов карты','Fünf aktuelle Team-Kartenrekorde','当前地图的前五条团队纪录'),
+  {...row('67','chat','/67','67','67','67','67'),hidden:true},
+  row('rankpoints','stats','/rankpoints [player] [category]','Rank points and position, global or by category','Rank points и место: общие или по категории','Rank-Punkte und Platz, global oder je Kategorie','总计或按类别查询 Rank 积分及排名'),
+  row('teampoints','stats','/teampoints [player] [category]','Team Rank points and position, global or by category','Team Rank points и место: общие или по категории','Team-Rank-Punkte und Platz, global oder je Kategorie','总计或按类别查询 Team Rank 积分及排名'),
   row('stats','stats','/stats [player]','DDNet player overview','Обзор игрока DDNet','DDNet-Spielerübersicht','DDNet 玩家概况'),
   row('playtime','stats','/playtime [player] [map]','DDStats playtime on a map','Плейтайм на карте из DDStats','DDStats-Spielzeit auf einer Karte','DDStats 地图游玩时长'),
   row('finishes','stats','/finishes [player] [map]','Number of finishes on a map','Число финишей на карте','Anzahl der Kartenabschlüsse','地图通关次数'),
@@ -37,19 +49,23 @@ export const GAME_COMMANDS = [
   row('help','chat','/help [command]','Usage and examples for a command','Справка и примеры одной команды','Hilfe und Beispiele zu einem Befehl','单条指令的帮助和示例'),
 ];
 export const commandText = (lang,en,ru,de,zh) => ({en,ru,de,zh})[lang] || en;
+const gameOnly=new Set(['colors','timer','stopwatch','dnd','language','reset','report']);
+export const commandSurfaces=name=>gameOnly.has(name)?['game']:['game','discord','web'];
+export const surfaceName=(surface,lang='en')=>({game:commandText(lang,'Game','Игра','Spiel','游戏'),discord:'Discord',web:commandText(lang,'Website','Сайт','Webseite','网站')})[surface];
 export function readGameCommand(question) {
-  if (typeof question !== 'string' || !question.trim().startsWith('/')) return null;
-  const q = question.trim();
+  if(typeof question!=='string')return null;
+  const q=question.trim()==='67'?'/67':question.trim();
+  if(!q.startsWith('/'))return null;
   if ([...q].length > 240 || /[\p{Cc}\p{Cf}]/u.test(q)) return {error:'syntax'};
-  const match = /^\/([\p{L}][\p{L}\p{M}]*)(?:\s+(.*))?$/iu.exec(q);
+  const match = /^\/(67|[\p{L}][\p{L}\p{M}\p{N}]*)(?:\s+(.*))?$/iu.exec(q);
   if (!match) return {error:'syntax'};
   const rawName=match[1].normalize('NFC').toLowerCase();
   const alias=commandAlias(rawName),name=alias?.name||rawName;
   const spec = GAME_COMMANDS.find(row=>row.name===name);
   const rawArgs=match[2]?.trim() || '';
-  return {name,args:localCommandArguments(name,rawArgs),rawArgs,language:alias?.language||(spec?'':commandNameLanguage(rawName)),spec,error:spec?'':'unknown'};
+  return {name,args:localCommandArguments(name,rawArgs),rawArgs,language:alias?.language||(spec?'':commandNameLanguage(rawName)),spec,error:spec?(name==='67'&&rawArgs?'syntax':''):'unknown'};
 }
-export function commandDirectory(group='', lang='en') {
+export function commandDirectory(group='', lang='en', surface='game') {
   group=commandWord('group',group)||group;
   if (group && !['stats','maps','skins','community','tools','chat'].includes(group)) return commandText(lang,
     'Groups: stats, maps, skins, community, tools, chat. /help command','Разделы: статистика, карты, скины, сообщество, инструменты, общение. /помощь команда',
@@ -57,7 +73,7 @@ export function commandDirectory(group='', lang='en') {
   const labels={ru:['Статистика','Карты','Скины','Сообщество','Инструменты','Общение'],de:['Statistik','Karten','Skins','Gemeinschaft','Werkzeuge','Chat'],zh:['统计','地图','皮肤','社区','工具','聊天']};
   const groups=['stats','maps','skins','community','tools','chat'];
   return ['stats','maps','skins','community','tools','chat'].filter(g=>!group||g===group).map(g=>
-    (labels[lang]?.[groups.indexOf(g)]||g)+': '+GAME_COMMANDS.filter(r=>r.group===g).map(r=>'/'+localizedCommandName(r.name,lang)).join(' · ')).join('\n')+
+    (labels[lang]?.[groups.indexOf(g)]||g)+': '+GAME_COMMANDS.filter(r=>r.group===g&&!r.hidden&&commandSurfaces(r.name).includes(surface)).map(r=>'/'+localizedCommandName(r.name,lang)).join(' · ')).filter(line=>!line.endsWith(': ')).join('\n')+
     '\n/'+localizedCommandName('help',lang)+' '+commandText(lang,'command','команда','Befehl','指令');
 }
 export function commandHelp(name='',lang='en') {
@@ -72,7 +88,7 @@ export function commandHelp(name='',lang='en') {
   if (!spec) return localizeCommandReferences(commandText(lang,'Unknown command. /cmdlist','Неизвестная команда. /cmdlist','Unbekannter Befehl. /cmdlist','未知指令。/cmdlist'),lang);
   const sample={
     rank:'/rank anima · /rank Player Anima',teamrank:'/teamrank anima · /teamrank Player Anima',
-    rankpoints:'/rankpoints · /rankpoints Player',teampoints:'/teampoints · /teampoints Player',
+    points:'/points · /points Solo · /points Player solo',rankpoints:'/rankpoints · /rankpoints Solo Player · /rankpoints Player solo',teampoints:'/teampoints · /teampoints Player brutal',top:'/top · /top anima · /top5 anima · /top Anima team',teamtop:'/teamtop · /teamtop anima · /teamtop5 anima',
     stats:'/stats · /stats Player',playtime:'/playtime · /playtime Player · /playtime Anima · /playtime Player Anima',
     finishes:'/finishes · /finishes Player Anima',last:'/last · /last Player 5',
     cp:'/cp · /cp me vs Player · /cp Player Anima cp=2-8',
@@ -150,6 +166,8 @@ export function commandHelp(name='',lang='en') {
     .replace(/player=Ник map=Anima/gu,'игрок=Ник карта=Anima')
     .replace(/player=Name map=Anima/gu,'spieler=Name karte=Anima')
     .replace(/player=名字 map=Anima/gu,'玩家=名字 地图=Anima');
+  if(name==='top'||name==='teamtop')target=commandText(lang,'Game: current map by default. Discord/website: add a map name. /top5 is an alias of /top; /teamtop5 is an alias of /teamtop.','В игре — текущая карта по умолчанию. В Discord и на сайте укажи карту. /top5 = /top; /teamtop5 = /teamtop.','Im Spiel gilt ohne Angabe die aktuelle Karte. In Discord und auf der Webseite ist ein Kartenname erforderlich. /top5 = /top; /teamtop5 = /teamtop.','游戏内默认查询当前地图；Discord 和网站中需指定地图。/top5 = /top；/teamtop5 = /teamtop。');
+  if(['points','rankpoints','teampoints'].includes(name))target=commandText(lang,'Without a nickname: you. Category and nickname may be in either order. Omit category for global points.','Без ника — ты. Категорию и ник можно указать в любом порядке. Без категории — общие очки.','Ohne Namen: du. Kategorie und Name können in beliebiger Reihenfolge stehen. Ohne Kategorie: globale Punkte.','未指定昵称时查询自己。类别和昵称可按任意顺序输入，省略类别则查询总积分。');
   const result=localizeCommandReferences([commandUsage(spec,lang),spec.text[lang]||spec.text.en,commandSamples(name,lang,sample),target].filter(Boolean).join('\n'),lang);
   return result+(lang==='en'?'':'\n'+commandText(lang,'','Английская команда: /','Englischer Befehl: /','英文指令：/')+name);
 }

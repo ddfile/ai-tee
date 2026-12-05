@@ -425,6 +425,8 @@ try {
     assert.equal(state.errors.length,0,state.errors.join('; '));
     return start;
   }
+  await localCommand('67', /67$/u);
+  await localCommand('/67', /67$/u,true);
   await localCommand('/help', /Use \/cmdlist/u);
   await localCommand('/команды', /Статистика|Инструменты/u);
   await localCommand('/помощь', /Список: \/команды/u);
@@ -483,6 +485,13 @@ try {
     // The release client intentionally rate-limits regular answers.
     await delay(4800);
   }
+  await exchange('/top', {question:'/top',reply:'Top five fixture.',commandLanguage:'ru'});
+  await exchange('/teamtop5 '+firstMap, {question:'/teamtop5 '+firstMap,reply:'Team top five fixture.',commandLanguage:'ru'});
+  await exchange('/points Solo Cireme', {question:'/points Solo Cireme',reply:'Category points fixture.',commandLanguage:'ru'});
+  await exchange('/ранкпоинты Cireme соло', {question:'/ранкпоинты Cireme соло',reply:'Category rank points fixture.',commandLanguage:'ru'});
+  await exchange('/вики Hook', {question:'/вики Hook',reply:'Wiki source fixture.',commandLanguage:'ru'});
+  await exchange('/версия tclient', {question:'/версия tclient',reply:'Client release fixture.',commandLanguage:'ru'});
+  await exchange('/стримы сейчас', {question:'/стримы сейчас',reply:'Live channels fixture.',commandLanguage:'ru'});
   await exchange('/rankpoints Cireme', { question:'/rankpoints Cireme', reply:'Command Rank points fixture.', commandLanguage:'ru' });
   await exchange('/teampoints Cireme', { question:'/teampoints Cireme', reply:'Command Team points fixture.', commandLanguage:'ru' }, true);
   await exchange('/cp me vs Player cp=1-3', { question:'/cp me vs Player cp=1-3', reply:'Saved CP fixture.', commandLanguage:'ru' });

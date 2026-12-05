@@ -79,7 +79,7 @@ function renderAccount(){
   const error=accountState.error;
   const mode=activeConnection&&typeof activeAiChat==='boolean'?activeAiChat:a?.aiChat;
   document.querySelector('#account-status').textContent=pending?c.pending+' · '+accountState.challenge:error?(error==='secure_storage_unavailable'?c.storage:error==='login_timeout'?c.timeout:c.unavailable):a?a.name+' · '+(!a.verified?c.verification:mode?c.chat+' · '+a.dailyLimit+' '+c.unit:c.commands):c.signedOut;
-  aiChat.disabled=activeConnection||!a?.aiChat;document.querySelector('#ai-mode-label').textContent=c.mode;document.querySelector('#ai-mode-hint').textContent=c.hint;
+  aiChat.disabled=activeConnection||!a?.verified;document.querySelector('#ai-mode-label').textContent=c.mode;document.querySelector('#ai-mode-hint').textContent=c.hint+(a?.verified&&!a.aiChat?' '+c.waitingGrant:'');
   document.querySelector('#manual-access-label').textContent=c.manual;
   code.required=false;nickname.required=Boolean(a)||follow.checked;
 }
@@ -177,8 +177,8 @@ checkConnection.addEventListener('click', async () => {
   }
 });
 void window.tee.version().then(value => { version = value; renderText(); });
-window.tee.onAccount(value=>{const changed=value.account?.id!==accountState.account?.id;accountState=value;if(changed||!value.account?.aiChat)aiChat.checked=Boolean(value.account?.aiChat);renderAccount();});
-void window.tee.account().then(value=>{accountState=value;aiChat.checked=Boolean(value.account?.aiChat);renderAccount();});
+window.tee.onAccount(value=>{const changed=value.account?.id!==accountState.account?.id;accountState=value;if(changed)aiChat.checked=Boolean(value.account?.verified);renderAccount();});
+void window.tee.account().then(value=>{accountState=value;aiChat.checked=Boolean(value.account?.verified);renderAccount();});
 login.addEventListener('click',()=>void window.tee.signIn(locale).catch(()=>{}));
 logout.addEventListener('click',()=>void window.tee.signOut().catch(()=>{}));
 refreshAccount.addEventListener('click',()=>void window.tee.refreshAccount().catch(()=>{}));

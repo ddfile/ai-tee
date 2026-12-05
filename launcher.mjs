@@ -141,6 +141,7 @@ async function stop(message = 'Disconnected', state = 'idle', reason = 'connecti
     }
     if (active.claimed) await active.leaseRequest({action:'release'}, AbortSignal.timeout(2500)).catch(() => {});
     session = undefined;
+    if(!closing&&!following&&accountClient?.snapshot().account)void accountClient.refresh().catch(()=>{});
     if (following && !closing && state === 'idle') show('waiting', 'Waiting for your next DDNet connection…');
     else show(state, message);
   })();
@@ -232,6 +233,8 @@ async function connect(address, password, code, ownerNickname, guests) {
           return;
         }
         if (!response.ok) throw Error('renew_unavailable');
+        const renewal=await response.json();
+        if(typeof renewal.aiChat==='boolean'&&renewal.aiChat!==active.aiChat){active.aiChat=renewal.aiChat;if(active.online)show('online',active.onlineMessage||'Connected');}
         active.lastRenewal = new Date().toISOString();
         active.renewalFailures = 0;
         lastRenewed = performance.now();
@@ -409,7 +412,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           }, 4500);
         }
       };
-      if (command && (command.error || ['help','cmdlist','about','language','reset'].includes(command.name))) {
+      if (command && (command.error || ['67','help','cmdlist','about','language','reset'].includes(command.name))) {
         const now = Date.now();
         if (now - (active.lastHelpReply ?? 0) < 4500) return;
         active.lastHelpReply = now;
@@ -427,7 +430,8 @@ async function connect(address, password, code, ownerNickname, guests) {
         } else if (command.name === 'reset') {
           active.conversations.delete(conversationKey);
           reply = commandText(commandLanguage,'Conversation cleared.','Контекст диалога сброшен.','Gesprächskontext gelöscht.','对话上下文已清除。');
-        } else if (command.name === 'cmdlist') reply = commandDirectory(command.args.toLowerCase(),commandLanguage);
+        } else if (command.name === '67') reply='67';
+        else if (command.name === 'cmdlist') reply = commandDirectory(command.args.toLowerCase(),commandLanguage);
         else if (command.name === 'about') reply = 'AI Tee '+app.getVersion()+' · '+commandText(commandLanguage,
           'AI Tee by DDFile. DDNet, DDStats, DDRank, DDFile, Wiki and client releases. /cmdlist',
           'AI Tee от DDFile. DDNet, DDStats, DDRank, DDFile, Wiki и релизы клиентов. /cmdlist',

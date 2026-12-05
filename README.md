@@ -53,6 +53,22 @@ Clan player lookups use the current game snapshot; online/maps/servers/activity
 use the public server list, counting visible nicknames rather than membership.
 `/next` and `/more` retain the player and search scope for paginated results.
 
+## Shared commands and access
+
+Version 0.6.73 adds `/top` (`/top5`) and `/teamtop` (`/teamtop5`) for the
+first five current DDNet map records. `/points`, `/rankpoints` and `/teampoints`
+accept an optional category and nickname in either order, such as
+`/rankpoints Solo Cireme` or `/rankpoints Cireme Solo`.
+
+Source commands include `/wiki`, `/bind`, `/version`, `/news`, `/streams`,
+`/developers`, `/files` and `/updates`. These exact lookups do not invoke a model.
+The shared command guide marks Game, Discord and Website support. Discord
+`/cmdlist` opens that directory; supported queries can be entered inside `/ask`.
+
+DDFile staff can grant AI access until revoked or for one connection. A one-session
+grant applies to the current connection, or the next one if the bot is offline;
+disconnecting ends it. The owner can still choose commands-only mode.
+
 ## Build from source
 
 On Windows with Node.js 24 and npm, run:
