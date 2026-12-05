@@ -2,15 +2,18 @@
 
 AI Tee is a Windows launcher that connects a chat assistant to a DDNet server. It joins as a spectator when possible.
 
-Download and run the Windows x64 installer from [GitHub Releases](https://github.com/ddfile/ai-tee/releases). See the [DDFile guide](https://ddfile.tw/how-it-works#guide-ai-tee) for setup and game commands. Starting a session requires a DDFile Member access code. Use Check for updates in the launcher to install later versions. Portable builds through 0.6.6 require one installation before in-app updates are available. The installer is unsigned.
+Download and run the Windows x64 installer from [GitHub Releases](https://github.com/ddfile/ai-tee/releases). See the [DDFile guide](https://ddfile.tw/how-it-works#guide-ai-tee) for setup and game commands. Sign in through DDFile in the launcher and confirm in your browser. Windows remembers the sign-in; an access code remains available as a fallback. Verified DDFile accounts can start commands-only sessions. AI chat requires separate permission for the launcher owner; verified players and up to eight selected guests share the owner's daily AI budget. Exact commands do not run a model. Manage permissions and saved launcher sign-ins at [DDFile](https://ddfile.tw/ai-tee). Use Check for updates in the launcher to install later versions. Portable builds through 0.6.6 require one installation before in-app updates are available. The installer is unsigned.
 
 ## Chat commands
 
-Version 0.6.67 adds exact lookups alongside ordinary conversation. Use
+Exact lookups work alongside ordinary conversation when AI chat is enabled. Use
 AI Tee: /cmdlist in public chat or /w "AI Tee" /cmdlist in a whisper.
 Use /help command for examples and /more for the next part of a reply.
-Command language defaults to the launcher language; /language ru, en, de or zh
-changes it for the current connection. These are addressed bot commands;
+AUTO follows the current command: /help answers in English, /помощь in Russian.
+Russian, German and Simplified Chinese aliases change only that reply's language.
+/language ru, en, de or zh sets only your own preference for this connection;
+/language auto clears it. Earlier chat and the launcher interface do not change
+that setting. /about shows the running version. These are addressed bot commands;
 bare slash commands are still processed by the game server.
 
 Examples: /rank Player anima, /teamrank Player anima, /rankpoints Player,
