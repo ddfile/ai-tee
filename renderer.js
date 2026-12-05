@@ -34,8 +34,8 @@ function renderFollowMode() {
   address.required = !follow.checked;
   nickname.required = follow.checked;
   address.placeholder = follow.checked ? {
-    en: 'Detected from the DDNet log', ru: 'Определится по журналу DDNet',
-    de: 'Wird aus dem DDNet-Log ermittelt', zh: '从 DDNet 日志自动读取',
+    en: 'From the DDNet log', ru: 'Из журнала DDNet',
+    de: 'Aus dem DDNet-Log', zh: '从 DDNet 日志自动读取',
   }[locale] : 'hostname:8303';
 }
 follow.addEventListener('change', () => {
