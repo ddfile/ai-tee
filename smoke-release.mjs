@@ -336,7 +336,7 @@ async function prepareTransportCopy(endpoint, address) {
             : command.action === 'summary' ? ${JSON.stringify(summaryScript)}
             : command.action === 'live-start' ? 'document.getElementById("tab-live").click();document.getElementById("live-toggle").click()'
             : command.action === 'live-stop' ? 'document.getElementById("live-toggle").click()'
-            : command.action === 'live-state' ? 'window.tee.liveState()'
+            : command.action === 'live-state' ? '(async()=>{for(let i=0;i<60;i++){const current=await window.tee.liveState();if(["ready","error"].includes(current.phase))return current;await new Promise(r=>setTimeout(r,120));}return window.tee.liveState();})()'
             : command.action === 'ai-tab' ? 'document.getElementById("tab-ai").click()' : 'document.getElementById("disconnect").click()';
       void window.webContents.executeJavaScript(source).then(result => {
         if (['health', 'footer', 'summary','account-login','account-state','live-state'].includes(command.action)) writeFileSync(${JSON.stringify(healthOutput)}, JSON.stringify({ number: command.number, result }));
@@ -453,7 +453,11 @@ try {
   await issue('live-state', mirrorState);
   await until('launcher reports the LIVE recording', async () => {
     const result = await readFile(healthOutput, 'utf8').then(JSON.parse).catch(() => null);
-    return result?.number === mirrorState && ['waiting','ready'].includes(result.result?.phase);
+    if (result?.number !== mirrorState) return false;
+    assert.equal(result.result?.phase, 'ready', JSON.stringify(result.result));
+    assert.equal(result.result.bytes, 4096);
+    assert.equal(result.result.file, playerDemo);
+    return true;
   });
   await issue('live-stop', ++commandNumber);
   await until('LIVE helper exits through its stop signal', async () => {
