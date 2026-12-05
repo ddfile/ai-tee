@@ -1,4 +1,4 @@
-import {readGameCommand,commandHelp,commandDirectory,commandError,commandText} from './game-commands.mjs';
+import {readGameCommand,commandHelp,commandDirectory,commandError,commandText,createCommandLanguages} from './game-commands.mjs';
 import {safeSkinCommandLink} from './game-skin-command.mjs';
 import { followGameLog } from './follow-game.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
@@ -162,7 +162,7 @@ async function connect(address, password, code, ownerNickname, guests) {
     } catch {}
   });
   const stopwatch = createGameStopwatches();
-  const commandLanguages = new Map();
+  const commandLanguages = createCommandLanguages();
   const translationDrafts = new Map();
   const translationPreferences = new Map();
   const translationThreads = new Map();
@@ -255,9 +255,9 @@ async function connect(address, password, code, ownerNickname, guests) {
     const recentPublic = new Map();
     client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); recentPublic.clear(); });
     client.on('snapshot', () => {
-      if (!dnd.size) return;
       const snapshot = client.SnapshotUnpacker;
       const players = new Map(snapshot.AllObjClientInfo.map(player => [player.id, player.name]));
+      commandLanguages.prune(players);
       dnd.prune(players, active.memberNicks);
       stopwatch.prune(players);
     });
@@ -346,13 +346,15 @@ async function connect(address, password, code, ownerNickname, guests) {
       }
       const message = greetings.address(event.message, name);
       if (!message) return;
+      const fullQuestion = message.replace(/^AI Tee:\s*/i, '').trim();
+      const command = readGameCommand(fullQuestion);
       const isOwner = name === ownerNickname && active.ownerState?.isOwner(client_id);
       const conversationKey = whisper ? 'whisper:' + client_id : client_id;
       const saved = active.conversations.get(conversationKey);
       const watchChoice = saved?.name === name && ['game-watch','game-map-choice','game-command-watch','game-command-skin'].includes(saved.dialogue?.kind) &&
         Date.now() - saved.dialogue.at < (saved.dialogue.kind==='game-command-skin'?600000:120000) && /^(?:AI Tee:\s*)?[1-9][.!?]?$/iu.test(message.trim());
       const continuesReply = saved?.name === name && saved.remaining && Date.now() - saved.at < 600000 &&
-        /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim());
+        (command?.name==='more'&&!command.error&&!command.args || /^(?:AI Tee:\s*)?\/?(?:continue|go on|keep going|more|продолжай|продолжи|дальше|weiter|weiter bitte|继续|接着说)[.!?。！？]*$/iu.test(message.trim()));
       const confirmsTranslation = whisper && /^send[.!]?$/iu.test(message.trim());
       const toolContinuation=saved?.name===name&&saved.dialogue?.kind==='game-command-tool'&&Date.now()-saved.dialogue.at<600000&&/^(?:AI Tee:\s*)?(?:more|next|ещ[её]|дальше|mehr|weiter|更多|下一页)[.!?。！？ ]*$/iu.test(message.trim());
       const ready = Date.now() - (active.lastReply || 0) >= (watchChoice || confirmsTranslation || continuesReply ? 1000 : 4500) && !active.pending;
@@ -368,13 +370,10 @@ async function connect(address, password, code, ownerNickname, guests) {
         clearTimeout(active.greetingTimer);
         active.greetingTimer = undefined;
       }
-      const fullQuestion = message.replace(/^AI Tee:\s*/i, '').trim();
-      let question = fullQuestion.slice(0, 240);
-      const command = readGameCommand(fullQuestion);
-      const commandPreference = commandLanguages.get(client_id);
-      let commandLanguage = commandPreference?.name === name ? commandPreference.language : launcherLanguage;
+      let question = [...fullQuestion].slice(0, 240).join('');
+      let commandLanguage = commandLanguages.get(client_id,name,launcherLanguage,command);
       if (!question) return;
-      const stopwatchCommand = readStopwatch(question);
+      const stopwatchCommand = readStopwatch(command?.name==='stopwatch'?'/stopwatch '+command.args:question);
       const nickname = name.replace(/^\/+/, '') || 'Player';
       const replyBudget = whisper ? 124 - [...gameWhisperLine(name, 'x')].length + 1 : undefined;
       const formatReply = (text, page) => gameChatLines(nickname, text, replyBudget, page);
@@ -411,11 +410,10 @@ async function connect(address, password, code, ownerNickname, guests) {
           const language = command.args.toLowerCase();
           if (!['en','ru','de','zh','auto'].includes(language)) reply = commandHelp('language',commandLanguage);
           else {
-            if (commandLanguages.size >= 128) commandLanguages.delete(commandLanguages.keys().next().value);
-            if (language === 'auto') commandLanguages.delete(client_id);
-            else commandLanguages.set(client_id,{name,language});
-            commandLanguage = language === 'auto' ? launcherLanguage : language;
-            reply = commandText(commandLanguage,'Command language: ','Язык команд: ','Befehlssprache: ','指令语言：') + commandLanguage.toUpperCase();
+            commandLanguages.set(client_id,name,language);
+            commandLanguage = language === 'auto' ? command.language||launcherLanguage : language;
+            reply = language==='auto'?commandText(commandLanguage,'Command language: AUTO (launcher default).','Язык команд: АВТО (язык лаунчера).','Befehlssprache: AUTO (Launcher-Sprache).','指令语言：自动（启动器默认语言）。'):
+              commandText(commandLanguage,'Command language: ','Язык команд: ','Befehlssprache: ','指令语言：') + language.toUpperCase();
           }
         } else if (command.name === 'reset') {
           active.conversations.delete(conversationKey);
@@ -733,6 +731,7 @@ async function connect(address, password, code, ownerNickname, guests) {
         if (failedAt - (active.lastOutageNotice || 0) < 60000) return;
         active.lastOutageNotice = failedAt;
         if (translation) translationNotice('Translation is temporarily unavailable.', 'Перевод временно недоступен.');
+        else if(command)say(formatReply(commandText(commandLanguage,'DDFile is temporarily unavailable.','DDFile временно недоступен.','DDFile ist vorübergehend nicht verfügbar.','DDFile 暂时不可用。'))[0]);
         else say(formatReply(/\p{Script=Cyrillic}/u.test(question)
           ? 'DDFile временно недоступен.' : 'DDFile is temporarily unavailable.')[0]);
       };
@@ -758,7 +757,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' },
           body: JSON.stringify({ question: translation?.text || question, nickname: name, server, instance, sessionVersion: 1,
             ...(translation ? { action: 'translate', language: translation.language, recipient: translation.recipient, whisper, relay: thread?.token }
-              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command||watchChoice||toolContinuation ? {commandLanguage} : {}),...(clanCommand?.tag?{commandClan:clanCommand.tag}:{}) }) }),
+              : report ? { feedbackReceipt: context.feedbackReceipt, answerFailure: context.answerFailure,...(command?.name==='report'?{commandLanguage}:{}) } : { history: context.history, dialogue: context.dialogue, mapName: active.mapName, mapLinks: 1, ...(command||watchChoice||toolContinuation ? {commandLanguage} : {}),...(clanCommand?.tag?{commandClan:clanCommand.tag}:{}) }) }),
           signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(15000)]),
         });
         if (session !== active || active.stopping || (active.ownerState && active.ownerState() !== 'present')) return;

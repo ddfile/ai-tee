@@ -374,24 +374,31 @@ try {
     assert.ok(!option('--installer'), 'The new release is missing the connection check.');
   }
   await delay(1600);
-  async function localCommand(prompt, expected, whisper = false) {
+  async function localCommand(prompt, expected, whisper = false, speaker = player) {
     await delay(10000);
     const start = chat.length, queued = state.pending.length;
-    player.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
+    speaker.game.Say((whisper ? '/w "AI Tee" ' : 'AI Tee: ') + prompt);
     await until('local command ' + prompt, () => chat.slice(start).some(row =>
       (whisper ? row.team === 3 : row.author?.ClientInfo?.name === 'AI Tee') && expected.test(row.message)));
     assert.equal(state.pending.length,queued);
     assert.equal(state.errors.length,0,state.errors.join('; '));
     return start;
   }
-  await localCommand('/language ru', /Язык команд: RU/u);
-  await localCommand('/cmdlist', /stats:.*\/rank/u);
+  await localCommand('/язык русский', /Язык команд: RU/u);
+  await localCommand('/help stats', /DDNet player overview/u, false, colorTarget);
+  await localCommand('/помощь статистика', /Обзор игрока DDNet/u, false, colorTarget);
+  await localCommand('/help stats', /DDNet player overview/u, false, colorTarget);
+  await localCommand('/sprache deutsch', /Befehlssprache: DE/u, false, colorTarget);
+  await localCommand('/help stats', /Обзор игрока DDNet/u);
+  await localCommand('/语言 自动', /指令语言：自动/u, false, colorTarget);
+  await localCommand('/help stats', /DDNet player overview/u, false, colorTarget);
+  await localCommand('/команды статистика', /Статистика:.*\/ранг/u);
   await localCommand('/help playtime', /Плейтайм/u);
-  await localCommand('/more', /Явно:/u);
+  await localCommand('/ещё', /Явно:/u);
   await localCommand('/noSuchCommand', /Неизвестная команда/u, true);
-  await localCommand('/timer 20s', /Таймер запущен/u, true);
-  await localCommand('/timer cancel', /Таймер отменён/u, true);
-  await localCommand('/stopwatch start', /Секундомер запущен/u, true);
+  await localCommand('/таймер 20 секунд', /Таймер запущен/u, true);
+  await localCommand('/таймер отмена', /Таймер отменён/u, true);
+  await localCommand('/секундомер старт', /Секундомер запущен/u, true);
   await localCommand('/skin ColorTarget', /unlisted_colors_68.*пользовательские цвета/u);
   const colorStart=await localCommand('/skin colors ColorTarget', /Тело.*Hue 32\.5° \(023\)/u,true);
   await until('private feet color',()=>chat.slice(colorStart).some(row=>row.team===3&&/Ноги.*Hue 360\.0° \(255\)/u.test(row.message)));
@@ -399,7 +406,9 @@ try {
   colorTarget.game.ChangePlayerInfo({...colorIdentity,use_custom_color:0});
   await localCommand('/colors ColorTarget', /цвета скина по умолчанию/u);
   await localCommand('/clan ColorTarget', /ColorTarget.*Клан: ToolClan/u);
-  console.log('Packaged command language, directory pagination, /more and unknown commands passed.');
+  await localCommand('/帮助 颜色', /当前身体和脚/u);
+  await localCommand('/help stats', /Обзор игрока DDNet/u);
+  console.log('Packaged four-language commands and arguments passed; two-player AUTO/preference and one-reply languages stayed isolated.');
 
   async function expectSummary(expected) {
     const number = ++commandNumber;
@@ -445,7 +454,7 @@ try {
   await exchange('/map ddnet anima',{question:'/map ddnet anima',reply:'Map detail fixture.',commandLanguage:'ru'});
   await exchange('/mapstats anima records',{question:'/mapstats anima records',reply:'Map stats fixture.',commandLanguage:'ru'});
   await exchange('/progress solo',{question:'/progress solo',reply:'Progress fixture.',commandLanguage:'ru'});
-  await exchange('/activity today',{question:'/activity today',reply:'Daily activity fixture.',commandLanguage:'ru'});
+  await exchange('/активность сегодня',{question:'/активность сегодня',reply:'Daily activity fixture.',commandLanguage:'ru'});
   const partnerDialogue={kind:'game-command-tool',actor:nickname,command:'partners',args:'',offset:0,hasMore:true,at:Date.now()};
   await exchange('/partners',{question:'/partners',reply:'Partner list fixture.',dialogue:partnerDialogue,commandLanguage:'ru'});
   await exchange('/more',{question:'/more',reply:'Next partners fixture.',priorDialogue:partnerDialogue,commandLanguage:'ru'});

@@ -1,4 +1,4 @@
-const self=/^(?:me|myself|я|меня|ich|我)$/iu;
+const self=/^(?:me|myself|я|меня|себя|ich|mich|我|自己)$/iu;
 function literal(value) {
   const pairs={'"':'"','«':'»','“':'”','「':'」'};
   const close=pairs[value[0]];
@@ -17,7 +17,7 @@ export function readSkinArguments(args,{colors=false}={}) {
     ['appearance',/^(?:player|of|у|игрок|spieler|玩家)\s+(.+)$/iu],
     ['author',/^(?:by|from|author|от(?: автора)?|von|作者)\s+(.+)$/iu],
     ['name',/^(?:name|название|名称)\s+(.+)$/iu],
-    ['search',/^(?:find|search|найди|suche|寻找)\s+(.+)$/iu],
+    ['search',/^(?:find|search|найди|найти|поиск|suche|suchen|寻找|搜索)\s+(.+)$/iu],
   ];
   for(const [mode,pattern] of cues) {
     const match=pattern.exec(raw);
