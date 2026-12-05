@@ -3,6 +3,7 @@ import {safeSkinCommandLink} from './game-skin-command.mjs';
 import {createLauncherAccount} from './launcher-account.mjs';
 import {accountCopy} from './ai-tee-account-copy.mjs';
 import { followGameLog } from './follow-game.mjs';
+import { createKogDirectory, isLocalSpectator, validKogCode, waitForKogSpectator } from './kog-login.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell, safeStorage } from 'electron';
@@ -23,12 +24,13 @@ let launcherLanguage = 'en';
 let accountClient,requestedAiChat=true;
 const here = name => fileURLToPath(new URL(name, import.meta.url));
 const gameEndpoint = 'https://ddfile.tw/api/discord/ai-tee-game';
+const isKogServer = createKogDirectory();
 const identity = {name:'AI Tee',clan:'ddfile.tw',skin:'file',country:-1,use_custom_color:0,color_body:0,color_feet:0};
 
 function show(state, message) {
   if (state === 'online' && session) session.onlineMessage = message;
   if (!window.isDestroyed()) window.webContents.send('status', { state, message,
-    summary: state === 'online' ? connectionSummary(session) : null,
+    summary: state === 'online' ? connectionSummary(session) : null, kog: Boolean(session?.kog),
     following: Boolean(following),aiChat:session?.aiChat, diagnostic: state !== 'stopping' && Boolean(lastDiagnostic) });
 }
 
@@ -64,11 +66,12 @@ function canReadDdnetLog(path) {
 
 function endFollowing() {
   following?.unwatch?.();
+  if (following) following.kogCode = '';
   following = undefined;
 }
 
-async function enableFollowing(address, password, code, nickname, guests) {
-  const mode = { address: '', code, nickname, guests, started: Date.now() };
+async function enableFollowing(address, password, code, nickname, guests, kogCode) {
+  const mode = { address: '', code, nickname, guests, kogCode, started: Date.now() };
   following = mode;
   try {
     mode.unwatch = await followGameLog(selectedLog, next => {
@@ -89,7 +92,9 @@ async function enableFollowing(address, password, code, nickname, guests) {
           if(accountClient?.snapshot().account)mode.code=await accountClient.credential();
           const secret = mode.address === address ? password : '';
           password = '';
-          await connect(mode.address, secret, mode.code, mode.nickname, mode.guests);
+          if (following === mode && !closing) {
+            await connect(mode.address, secret, mode.code, mode.nickname, mode.guests, mode.kogCode, mode);
+          }
         } catch {
           endFollowing();
           show('error', accountCopy[launcherLanguage].verification);
@@ -148,7 +153,7 @@ async function stop(message = 'Disconnected', state = 'idle', reason = 'connecti
   return active.stopping;
 }
 
-async function connect(address, password, code, ownerNickname, guests) {
+async function connect(address, password, code, ownerNickname, guests, kogCode = '', followMode) {
   if (session || closing) return;
   lastDiagnostic = undefined;
   const target = parseGameAddress(address);
@@ -187,6 +192,23 @@ async function connect(address, password, code, ownerNickname, guests) {
   try {
     const {address: ip} = await lookup(host, {family:4});
     if (session !== active || active.stopping) return;
+    if (kogCode) {
+      try { active.kog = await isKogServer(ip, port, active.abort.signal); }
+      catch {
+        if (session === active && !active.stopping) {
+          await stop('Could not verify the KoG server list.', 'error', 'kog_directory_unavailable');
+        }
+        return;
+      }
+      if (session !== active || active.stopping) return;
+      if (!active.kog) {
+        kogCode = '';
+        if (!followMode) {
+          await stop('The address is not in the official KoG server list.', 'error', 'kog_unknown_server');
+          return;
+        }
+      }
+    }
     const server = ip + ':' + port;
     const instance = randomUUID();
     let credential = code;
@@ -268,17 +290,49 @@ async function connect(address, password, code, ownerNickname, guests) {
     client.on('map_change', ({ map_name }) => { active.mapName = map_name; dnd.clear(); recentPublic.clear(); });
     client.on('snapshot', () => {
       const snapshot = client.SnapshotUnpacker;
+      if (active.kog && active.online && !active.stopping &&
+          snapshot.AllObjPlayerInfo.some(player => player.local && player.team !== -1)) {
+        void stop('KoG spectator mode ended.', 'error', 'kog_spectator_ended');
+        return;
+      }
       const players = new Map(snapshot.AllObjClientInfo.map(player => [player.id, player.name]));
       commandLanguages.prune(players);
       dnd.prune(players, active.memberNicks);
       stopwatch.prune(players);
     });
-    client.on('connected', () => {
-      if (session !== active || active.stopping) return;
+    client.on('connected', async () => {
+      if (session !== active || active.stopping || active.kogLoginStarted) return;
       clearTimeout(active.timeout);
+      if (active.kog) {
+        active.kogLoginStarted = true;
+        const result = waitForKogSpectator(client, {
+          code: kogCode,
+          signal: active.abort.signal,
+          onStatus: phase => show('connecting', {
+            login: 'Waiting for KoG login…',
+            processing: 'KoG is processing the login…',
+            spectator: 'KoG login confirmed · joining spectators…',
+          }[phase]),
+        });
+        kogCode = '';
+        const outcome = await result;
+        if (session !== active || active.stopping || outcome === 'cancelled') return;
+        if (outcome !== 'spectating') {
+          const message = {
+            rejected: 'KoG rejected the login code.',
+            loginTimeout: 'KoG login was not confirmed.',
+            spectatorTimeout: 'KoG spectator mode was not confirmed.',
+          }[outcome] || 'Could not complete KoG login.';
+          void stop(message, 'error', 'kog_' + outcome);
+          return;
+        }
+      }
       active.online = true;
-      client.game.SetTeam(-1);
-      show('online', 'Connected · requesting spectator mode');
+      if (active.kog) show('online', 'KoG login confirmed · spectating');
+      else {
+        client.game.SetTeam(-1);
+        show('online', 'Connected · requesting spectator mode');
+      }
       if (ownerNickname && !active.ownerCheck) {
         const snapshot = client.SnapshotUnpacker;
         active.ownerState = trackOwner(ownerNickname, () =>
@@ -300,9 +354,10 @@ async function connect(address, password, code, ownerNickname, guests) {
         checkOwner();
         active.ownerCheck = setInterval(checkOwner, 500);
       }
+      if (active.kog) return;
       const deadline = Date.now() + 4000;
       active.check = setInterval(() => {
-        const spectator = client.SnapshotUnpacker.AllObjPlayerInfo.some(player => player.local && player.team === -1);
+        const spectator = isLocalSpectator(client);
         if (spectator || Date.now() >= deadline) {
           clearInterval(active.check);
           if (!active.ownerCheck) show('online', spectator ? 'Connected · spectating' : 'Connected · spectator mode unconfirmed');
@@ -320,6 +375,7 @@ async function connect(address, password, code, ownerNickname, guests) {
           (active.ownerState && active.ownerState() !== 'present') ||
           author?.PlayerInfo?.local) return;
       if (client_id < 0) {
+        if (active.kog) return;
         const joiningName = gameJoinName(event);
         const pendingName = active.greetingName;
         if (active.greetingTimer && (joiningName || (pendingName && ownerLeftInChat({
@@ -958,7 +1014,7 @@ app.whenReady().then(async () => {
       }
     }
   });
-  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow,language,aiChat} = {}) => {
+  ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow,language,aiChat,kogCode = ''} = {}) => {
     if (trusted(event) && typeof address === 'string' && address.length <= 260 &&
         typeof password === 'string' && password.length <= 128 &&
         typeof code === 'string' && (!code||/^[\w.-]{1,700}$/.test(code)) &&
@@ -966,6 +1022,10 @@ app.whenReady().then(async () => {
         Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32)) {
       if (session || following || closing) return;
       launcherLanguage = /^(en|ru|de|zh)$/.test(language || '') ? language : 'en';
+      if (kogCode !== '' && !validKogCode(kogCode)) {
+        show('error', 'Enter only the KoG in-game login code.');
+        return;
+      }
       requestedAiChat=aiChat!==false;
       try{if(accountClient.snapshot().account)code=await accountClient.credential();}
       catch{show('error',commandText(launcherLanguage,'Sign in to a verified DDFile account.','Войди в верифицированный аккаунт DDFile.','Melde dich bei einem verifizierten DDFile-Konto an.','请登录已验证的 DDFile 账号。'));return;}
@@ -976,10 +1036,10 @@ app.whenReady().then(async () => {
         return;
       }
       if (follow === true) {
-        if (await enableFollowing(address.trim(),password,code,nickname,guests)) show('waiting', 'Waiting for your next DDNet connection…');
+        if (await enableFollowing(address.trim(),password,code,nickname,guests,kogCode)) show('waiting', 'Waiting for your next DDNet connection…');
         return;
       }
-      void connect(address,password,code,nickname,guests);
+      void connect(address,password,code,nickname,guests,kogCode);
     }
   });
   ipcMain.handle('choose-ddnet-log', async event => {

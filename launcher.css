@@ -75,3 +75,7 @@ main > p { margin:8px 0; }
 .ai-mode{display:flex;align-items:center;gap:7px;margin:8px 0 4px}.ai-mode input{width:auto;margin:0}
 #ai-mode-hint{display:block;font-size:11px;line-height:1.4}
 #manual-access{margin-bottom:8px}#manual-access summary{color:#b4b6be;cursor:pointer;font-size:12px;margin-bottom:8px}
+#kog-login{margin-bottom:8px}
+#kog-login summary{color:#b4b6be;cursor:pointer;font-size:12px}
+#kog-login label{margin:6px 0 4px}
+#kog-code-hint{display:block;font-size:11px;line-height:1.4}

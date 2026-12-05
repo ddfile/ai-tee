@@ -69,6 +69,14 @@ DDFile staff can grant AI access until revoked or for one connection. A one-sess
 grant applies to the current connection, or the next one if the bot is offline;
 disconnecting ends it. The owner can still choose commands-only mode.
 
+## KoG login
+
+For a KoG server that requires an account, expand **KoG login** and enter the
+code from **Ingame login** on kog.tw. AI Tee checks the server address and waits
+for KoG to confirm login and spectator mode before answering. The code stays
+in memory for the current connection or Follow me session. Enter it again
+after disconnecting or restarting the launcher.
+
 ## Build from source
 
 On Windows with Node.js 24 and npm, run:

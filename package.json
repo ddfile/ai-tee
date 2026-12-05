@@ -1,6 +1,6 @@
 {
   "name": "ddfile-ai-tee-game",
-  "version": "0.6.73",
+  "version": "0.6.74",
   "private": true,
   "type": "module",
   "scripts": {
@@ -33,6 +33,7 @@
       "owner-session.mjs",
       "follow-game.mjs",
       "connection-health.mjs",
+      "kog-login.mjs",
       "ai-tee.ico",
       "game-chat.mjs",
       "game-skin-color-intent.mjs",

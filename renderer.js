@@ -1,8 +1,9 @@
-import { connectionCopy, connectionSummaryCopy, labels, translateStatus } from './launcher-copy.js';
+import { connectionCopy, connectionSummaryCopy, kogCopy, labels, translateStatus } from './launcher-copy.js';
 import {accountCopy} from './ai-tee-account-copy.mjs';
 
 const address = document.querySelector('#address');
 const password = document.querySelector('#password');
+const kogCode = document.querySelector('#kog-code');
 const connect = document.querySelector('#connect');
 const disconnect = document.querySelector('#disconnect');
 const guests = document.querySelector('#guests');
@@ -117,13 +118,17 @@ function renderText() {
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = copy(node.dataset.copy);
   nickname.placeholder = copy('nicknameHint');
   guests.placeholder = copy('guestNames');
+  const kog = kogCopy[locale];
+  document.querySelector('#kog-login-label').textContent = kog.title;
+  document.querySelector('#kog-code-label').textContent = kog.code;
+  document.querySelector('#kog-code-hint').textContent = kog.hint;
   const detail = message.key ? copy(message.key) : translateStatus(message.text, locale);
   const summary = connectionSummaryCopy[locale];
   if (message.summary && Object.hasOwn(summary, message.summary)) {
     const service = document.createElement('span');
     service.dataset.service = message.summary;
     service.textContent = summary[message.summary];
-    status.replaceChildren(summary.game + ' · ', service);
+    status.replaceChildren((message.kog ? kog.ready : summary.game) + ' · ', service);
     status.title = detail;
   } else {
     status.textContent = detail;
@@ -188,15 +193,15 @@ diagnostic.addEventListener('click', async () => {
   diagnosticState = await window.tee.copyDiagnostic().catch(() => false) ? 1 : 2;
   renderText();
 });
-window.tee.onStatus(({state,message,summary,diagnostic: available,following,aiChat:sessionAi}) => {
+window.tee.onStatus(({state,message,summary,kog,diagnostic: available,following,aiChat:sessionAi}) => {
   diagnostic.hidden = !available;
   diagnosticState = 0;
   const active = state === 'connecting' || state === 'online' || state === 'waiting';
   activeConnection=active||state==='stopping';
   activeAiChat=sessionAi;
-  setStatus({text:message,summary});
+  setStatus({text:message,summary,kog});
   status.dataset.state = state;
-  address.disabled = password.disabled = code.disabled = nickname.disabled = guests.disabled = connect.disabled = active || state === 'stopping';
+  address.disabled = password.disabled = kogCode.disabled = code.disabled = nickname.disabled = guests.disabled = connect.disabled = active || state === 'stopping';
   follow.disabled = chooseLog.disabled = active || following || state === 'stopping';
   disconnect.disabled = !active && !following;
   renderAccount();
@@ -213,7 +218,9 @@ document.querySelector('form').addEventListener('submit', event => {
     return;
   }
   code.value = '';
-  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked,locale,accountState.account?aiChat.checked:undefined);
+  const kogLogin = kogCode.value.trim();
+  kogCode.value = '';
+  void window.tee.connect(address.value,secret,access,nickname.value.trim(),guestNames,follow.checked,locale,accountState.account?aiChat.checked:undefined,kogLogin);
 });
 disconnect.addEventListener('click', () => void window.tee.disconnect());
 

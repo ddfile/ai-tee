@@ -14,6 +14,7 @@ import { Client } from 'teeworlds';
 const execute = promisify(execFile);
 const loopback = '127.0.0.1';
 const nickname = 'AITSmoke';
+const kogTestCode = 'dummy-kog-smoke';
 const args = process.argv.slice(2);
 const option = name => {
   const at = args.indexOf(name);
@@ -122,12 +123,16 @@ async function setupFixture(state) {
       response.end(JSON.stringify(data));
     };
     try {
+      if (request.method === 'GET' && request.url === '/kog-directory') {
+        return reply(200, { 'servers-kog': [{ servers: { Gores: [state.address] } }] });
+      }
       assert.equal(request.method, 'POST');
       let body = '';
       for await (const chunk of request) {
         body += chunk;
         assert.ok(body.length <= 8192);
       }
+      assert.ok(!body.includes(kogTestCode), 'KoG code must stay out of requests to DDFile.');
       const input = JSON.parse(body);
       if(request.url==='/account') {
         assert.match(input.proof,/^[a-f0-9]{64}$/u);
@@ -284,6 +289,7 @@ async function prepareTransportCopy(endpoint, address) {
     }
   };
   const connectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: '', nickname }) + ')';
+  const kogConnectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: '', nickname, 'kog-code': kogTestCode }) + ')';
   const healthScript = '(' + checkConnection.toString() + ')()';
   const footerScript = '(' + checkFooter.toString() + ')()';
   const summaryScript = 'document.querySelector("#status [data-service]")?.dataset.service || ""';
@@ -301,6 +307,7 @@ async function prepareTransportCopy(endpoint, address) {
       commandNumber = command.number;
       if(command.action==='quit'){window.close();return;}
       const source = command.action === 'connect' ? ${JSON.stringify(connectScript)}
+        : command.action === 'connect-kog' ? ${JSON.stringify(kogConnectScript)}
         : command.action === 'account-login' ? '(async()=>{await window.tee.signIn("ru");return window.tee.account();})()'
         : command.action === 'account-state' ? '(async()=>{for(let i=0;i<100;i++){const a=await window.tee.account();if(a.account)return a;await new Promise(r=>setTimeout(r,100));}return window.tee.account();})()'
         : command.action === 'health' ? ${JSON.stringify(healthScript)}
@@ -315,7 +322,11 @@ async function prepareTransportCopy(endpoint, address) {
   const accountFile=join(appFolder,'launcher-account.mjs');
   const accountSource=await readFile(accountFile,'utf8');
   await writeFile(accountFile,accountSource.replace("const accountEndpoint='https://ddfile.tw/api/ai-tee/account';",'const accountEndpoint='+JSON.stringify(new URL('/account',endpoint).href)+';'));
+  const kogDirectory = 'const isKogServer = createKogDirectory();';
+  assert.ok(launcher.includes(kogDirectory), 'KoG directory fixture replacement no longer matches.');
+  const localDirectory = JSON.stringify(new URL('/kog-directory', endpoint).href);
   await writeFile(launcherFile, launcher.replace(origin, 'const gameEndpoint = ' + JSON.stringify(endpoint) + ';')
+    .replace(kogDirectory, 'const isKogServer = createKogDirectory((_url, options) => fetch(' + localDirectory + ', options));')
     .replace('openBrowser:url=>shell.openExternal(url)','openBrowser:async()=>{}') + '\n' + uiAction);
   await rm(bundle);
   const html = await readFile(join(appFolder, 'launcher.html'), 'utf8');
@@ -337,6 +348,7 @@ try {
   await writeFile(join(serverDirectory, 'autoexec_server.cfg'), [
     'bindaddr ' + loopback, 'sv_port ' + port, 'sv_map ' + firstMap, 'sv_name AI Tee release smoke',
     'sv_register 0', 'sv_sixup 0', 'sv_spamprotection 0', 'sv_rcon_password ' + rconPassword,
+    'stdout_output_level 2',
   ].join('\n') + '\n');
   const ddnetServer = launch(join(ddnet, 'DDNet-Server.exe'), [], serverDirectory);
   await until('local DDNet map startup', () => /found \d+ maps for maplist/iu.test(ddnetServer.output), 15000);
@@ -547,6 +559,34 @@ try {
   await until('launcher reconnect', () => state.claims === 2 && botPresent());
   assert.equal(transport.failed, false);
   console.log('Packaged DDNet transport passed: public chat, follow-up, feedback, /w, map switch and reconnect.');
+
+  await issue('disconnect', ++commandNumber);
+  await until('DDNet session released before KoG connect', () => state.releases === 2 && !botPresent());
+  let loginLog = '';
+  let loginReceived = false;
+  ddnetServer.child.stdout.on('data', chunk => {
+    loginLog = (loginLog + chunk).slice(-4096);
+    if (loginLog.includes('used /login ' + kogTestCode)) loginReceived = true;
+  });
+  await issue('connect-kog', ++commandNumber);
+  await until('local KoG command processed', () =>
+    state.claims === 3 && botPresent() && loginReceived);
+  const botTeam = () => {
+    const snapshot = player.SnapshotUnpacker;
+    const bot = snapshot.AllObjClientInfo.find(row => row.name === 'AI Tee');
+    return bot && snapshot.AllObjPlayerInfo.find(row => row.client_id === bot.id)?.team;
+  };
+  player.rcon.rcon('say [Accounts] Your login request is now being processed. Please wait.');
+  player.game.Say('[Accounts] Welcome back, Fixture!');
+  await delay(750);
+  assert.equal(botTeam(), 0, 'Only KoG server chat can acknowledge the login.');
+  player.rcon.rcon('say [Accounts] Welcome back, Fixture!');
+  await until('KoG spectator confirmed', () => botTeam() === -1);
+  await expectSummary('replyNotChecked');
+  assert.ok(!chat.some(row => row.message.includes(kogTestCode)));
+  await issue('disconnect', ++commandNumber);
+  await until('KoG session released', () => state.releases === 3 && !botPresent());
+  console.log('Packaged KoG transport passed: code stays out of DDFile requests and public chat; server acknowledgement and spectator snapshot required.');
 } catch (error) {
   for (const state of children) if (state.output) console.error(state.output);
   for (const row of chat.slice(-16)) console.error('DDNet chat', row.team, row.author?.ClientInfo?.name || 'server', row.message);

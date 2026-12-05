@@ -7,6 +7,13 @@ const strings = {
 };
 export const labels = Object.fromEntries(Object.entries(strings).map(([lang, values]) => [lang, Object.fromEntries(keys.map((key, index) => [key, values[index]]))]));
 
+export const kogCopy = {
+ en: { title: 'KoG login', code: 'In-game login code', hint: 'Use the code from Ingame login on kog.tw. Enter it again each time you start AI Tee.', ready: 'KoG spectating' },
+ de: { title: 'KoG-Anmeldung', code: 'Anmeldecode im Spiel', hint: 'Verwende den Code unter „Ingame login“ auf kog.tw. Gib ihn bei jedem Start von AI Tee erneut ein.', ready: 'KoG-Zuschauermodus' },
+ ru: { title: 'Вход в KoG', code: 'Код входа в игре', hint: 'Возьми код из раздела Ingame login на kog.tw. Вводи его при каждом запуске AI Tee.', ready: 'KoG · в наблюдателях' },
+ zh: { title: 'KoG 登录', code: '游戏内登录码', hint: '使用 kog.tw 的 Ingame login 生成的登录码。每次启动 AI Tee 时都需要重新输入。', ready: 'KoG 旁观中' },
+};
+
 export const connectionSummaryCopy = {
  en: { game: 'DDNet connected', replyWorking: 'DDFile replying', replyNotChecked: 'DDFile replies unchecked', replyUnavailable: 'DDFile replies unavailable', renewalDelayed: 'DDFile renewal delayed' },
  ru: { game: 'DDNet подключён', replyWorking: 'DDFile отвечает', replyNotChecked: 'Ответы DDFile не проверены', replyUnavailable: 'Ответы DDFile недоступны', renewalDelayed: 'Сбой продления DDFile' },
@@ -66,6 +73,18 @@ export const connectionCopy = {
 };
 
 const statuses = {
+ 'Waiting for KoG login…': ['KoG-Anmeldung läuft…','Ожидаем входа в KoG…','正在等待 KoG 登录…'],
+ 'KoG is processing the login…': ['KoG verarbeitet die Anmeldung…','KoG обрабатывает запрос на вход…','KoG 正在处理登录…'],
+ 'KoG login confirmed · joining spectators…': ['KoG-Anmeldung bestätigt · Zuschauermodus…','Вход в KoG подтверждён · переходим в наблюдатели…','KoG 登录已确认 · 正在进入旁观模式…'],
+ 'KoG login confirmed · spectating': ['KoG-Anmeldung bestätigt · Zuschauermodus','Вход в KoG подтверждён · в наблюдателях','KoG 登录已确认 · 旁观中'],
+ 'KoG rejected the login code.': ['KoG hat den Anmeldecode abgelehnt.','KoG отклонил код входа.','KoG 拒绝了登录码。'],
+ 'KoG login was not confirmed.': ['KoG-Anmeldung wurde nicht bestätigt.','KoG не подтвердил вход.','KoG 登录未获确认。'],
+ 'KoG spectator mode was not confirmed.': ['KoG-Zuschauermodus wurde nicht bestätigt.','KoG не подтвердил переход в наблюдатели.','KoG 旁观模式未获确认。'],
+ 'KoG spectator mode ended.': ['KoG-Zuschauermodus beendet.','Режим наблюдателя KoG завершён.','KoG 旁观模式已结束。'],
+ 'Could not complete KoG login.': ['KoG-Anmeldung fehlgeschlagen.','Не удалось завершить вход в KoG.','无法完成 KoG 登录。'],
+ 'Could not verify the KoG server list.': ['Die KoG-Serverliste konnte nicht geprüft werden.','Не удалось проверить список серверов KoG.','无法验证 KoG 服务器列表。'],
+ 'The address is not in the official KoG server list.': ['Die Adresse steht nicht auf der offiziellen KoG-Serverliste.','Адреса нет в официальном списке серверов KoG.','该地址不在 KoG 官方服务器列表中。'],
+ 'Enter only the KoG in-game login code.': ['Gib nur den KoG-Anmeldecode ein.','Введи только игровой код входа KoG.','请仅输入 KoG 游戏内登录码。'],
  'Disconnected': ['Getrennt','Отключено','已断开'],
  'Waiting for your next DDNet connection…': ['Warte auf deine nächste DDNet-Verbindung…','Жду подключения DDNet…','等待 DDNet 连接…'],
  'Could not read the DDNet log.': ['DDNet-Log konnte nicht gelesen werden.','Не удалось прочитать журнал DDNet.','无法读取 DDNet 日志。'],

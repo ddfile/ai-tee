@@ -1,6 +1,6 @@
 const {contextBridge,ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('tee',{
-  connect:(address,password,code,nickname,guests,follow,language,aiChat)=>ipcRenderer.invoke('connect',{address,password,code,nickname,guests,follow,language,aiChat}),
+  connect:(address,password,code,nickname,guests,follow,language,aiChat,kogCode)=>ipcRenderer.invoke('connect',{address,password,code,nickname,guests,follow,language,aiChat,kogCode}),
   account:()=>ipcRenderer.invoke('account-state'),
   signIn:language=>ipcRenderer.invoke('account-sign-in',language),
   signOut:()=>ipcRenderer.invoke('account-sign-out'),
