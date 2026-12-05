@@ -40,8 +40,8 @@ header { display: flex; align-items: flex-start; justify-content: space-between;
 .follow-guide code { display:block; user-select:all }
 #choose-log { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px }
 
-main { padding:14px 20px; }
-header { margin-bottom:12px; }
+main { padding:10px 20px; }
+header { margin-bottom:9px; }
 h1 { font-size:27px; }
 #status { padding:8px 10px; margin-bottom:10px; }
 form > label, .optional-fields > label { margin-bottom:8px; }
@@ -55,7 +55,10 @@ form button { padding:6px 8px; }
 .log-picker { display:flex; align-items:center; gap:7px; }
 #log-file { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
 #choose-log { flex:none; }
-main > p { margin:8px 0; }
+#follow-guide{margin-top:4px}
+#follow-guide summary{color:#b4b6be;cursor:pointer;font-size:12px}
+#follow-guide .follow-guide{margin:5px 0 0}
+main > p { margin:5px 0; }
 #copy-diagnostic { padding:5px 8px; margin:0 0 7px; }
 #connection-check { box-sizing:border-box; width:calc(100% - 40px); max-width:420px; padding:16px; border:1px solid #444650; border-top:3px solid #ff9f38; border-radius:9px; background:#23252a; color:inherit; }
 #connection-check::backdrop { background:#101115aa; }
@@ -74,8 +77,11 @@ main > p { margin:8px 0; }
 .account-buttons{display:flex;gap:7px}.account-buttons button{padding:6px;font-size:12px}
 .ai-mode{display:flex;align-items:center;gap:7px;margin:8px 0 4px}.ai-mode input{width:auto;margin:0}
 #ai-mode-hint{display:block;font-size:11px;line-height:1.4}
-#manual-access{margin-bottom:8px}#manual-access summary{color:#b4b6be;cursor:pointer;font-size:12px;margin-bottom:8px}
-#kog-login{margin-bottom:8px}
-#kog-login summary{color:#b4b6be;cursor:pointer;font-size:12px}
-#kog-login label{margin:6px 0 4px}
-#kog-code-hint{display:block;font-size:11px;line-height:1.4}
+#manual-access{margin-top:7px}
+#manual-access summary,#connection-options summary,#other-options summary{color:#b4b6be;cursor:pointer;font-size:12px}
+#manual-access[open] summary,#connection-options[open] summary,#other-options[open] summary{margin-bottom:7px}
+#manual-access label{margin-bottom:8px}
+#manual-access .code-field{margin-bottom:0}
+#connection-options,#other-options{margin-bottom:7px}
+#connection-options label,#other-options label{margin-bottom:6px}
+#kog-code-hint{display:block;margin:4px 0 7px;font-size:11px;line-height:1.4}

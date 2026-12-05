@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('tee',{
   refreshAccount:()=>ipcRenderer.invoke('account-refresh'),
   onAccount:callback=>ipcRenderer.on('account',(_event,value)=>callback(value)),
   chooseDdnetLog:()=>ipcRenderer.invoke('choose-ddnet-log'),
-  sizeForFollowMode:enabled=>ipcRenderer.invoke('size-for-follow-mode',enabled),
+  fitContent:height=>ipcRenderer.invoke('fit-content',height),
   checkConnection:(address,code,nickname,follow)=>ipcRenderer.invoke('check-connection',{address,code,nickname,follow}),
   version:()=>ipcRenderer.invoke('version'),
   checkUpdate:()=>ipcRenderer.invoke('check-update'),

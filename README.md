@@ -77,6 +77,10 @@ for KoG to confirm login and spectator mode before answering. The code stays
 in memory for the current connection or Follow me session. Enter it again
 after disconnecting or restarting the launcher.
 
+In 0.6.75, the **KoG login code** field accepts the code or the entire
+`/login code` line. Confirm DDFile sign-in on the AI Tee page and
+select **Remember on this PC** to keep it after restarting the launcher.
+
 ## Build from source
 
 On Windows with Node.js 24 and npm, run:

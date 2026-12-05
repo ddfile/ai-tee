@@ -236,29 +236,25 @@ async function prepareTransportCopy(endpoint, address) {
     const originalLanguage = language.value;
     const originalFollow = follow.checked;
     const originalDiagnostic = diagnostic.hidden;
-    const initialHeight = window.innerHeight;
-    const setFollow = async enabled => {
-      const before = window.innerHeight;
-      const changed = follow.checked !== enabled;
-      follow.checked = enabled;
-      follow.dispatchEvent(new Event('change'));
-      if (changed && typeof window.tee.sizeForFollowMode === 'function') {
-        await window.tee.sizeForFollowMode(enabled);
-        for (let tick = 0; tick < 40 && window.innerHeight === before; tick++) {
-          await new Promise(resolve => setTimeout(resolve, 25));
-        }
-        await new Promise(resolve => setTimeout(resolve, 250));
+    const options = document.querySelector('#connection-options');
+    const originalOptions = options.open;
+    const main = document.querySelector('main');
+    const fit = async () => {
+      for (let tick = 0; tick < 50; tick++) {
+        const height = Math.ceil(main.getBoundingClientRect().height);
+        if (window.innerHeight >= height && window.innerHeight <= height + 4) return true;
+        await new Promise(resolve => setTimeout(resolve, 40));
       }
+      return false;
     };
     try {
+      if (!await fit()) return { initialHeight: window.innerHeight, content: main.offsetHeight };
+      const compactHeight = window.innerHeight;
       diagnostic.hidden = false;
-      const modes = typeof window.tee.sizeForFollowMode === 'function' ? [false, true, false] : [false];
-      for (const enabled of modes) {
-        await setFollow(enabled);
-        const modeHeight = window.innerHeight;
-        if (modes.length > 1 && (enabled ? modeHeight < initialHeight : modeHeight !== initialHeight)) {
-          return { enabled, initialHeight, modeHeight };
-        }
+      for (const [following, expanded] of [[false, false], [true, true], [false, true]]) {
+        follow.checked = following;
+        follow.dispatchEvent(new Event('change'));
+        options.open = expanded;
         for (const locale of Object.keys(labels)) {
           language.value = locale;
           language.dispatchEvent(new Event('change'));
@@ -266,30 +262,33 @@ async function prepareTransportCopy(endpoint, address) {
           connection.textContent = connectionCopy[locale].check;
           for (const key of ['latest', 'failed']) {
             status.textContent = labels[locale][key];
+            const fitted = await fit();
             const [left, right, message, frame] = [updates, connection, status, footer].map(node => node.getBoundingClientRect());
-            if (!(left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
+            if (!(fitted && left.left >= frame.left && left.right <= right.left && right.right <= frame.right &&
               message.top >= Math.max(left.bottom, right.bottom) && message.width === frame.width &&
-              document.documentElement.scrollWidth === document.documentElement.clientWidth &&
-              (document.documentElement.scrollHeight === document.documentElement.clientHeight ||
-                window.outerHeight>=screen.availHeight-2) && window.innerHeight === modeHeight)) {
-              return { locale, key, enabled, modeHeight, viewport: [window.innerWidth, window.innerHeight],
+              frame.bottom <= innerHeight && document.documentElement.scrollWidth === document.documentElement.clientWidth &&
+              document.documentElement.scrollHeight === document.documentElement.clientHeight &&
+              (!expanded || window.innerHeight > compactHeight))) {
+              return { locale, key, following, expanded, fitted, compactHeight, viewport: [window.innerWidth, window.innerHeight],
                 content: [document.documentElement.scrollWidth, document.documentElement.scrollHeight], footerBottom: frame.bottom };
             }
           }
         }
-        if (enabled) await new Promise(resolve => setTimeout(resolve, 250));
       }
       return true;
     } finally {
       diagnostic.hidden = originalDiagnostic;
-      await setFollow(originalFollow);
+      follow.checked = originalFollow;
+      follow.dispatchEvent(new Event('change'));
+      options.open = originalOptions;
       language.value = originalLanguage;
       language.dispatchEvent(new Event('change'));
       [updates, connection, status].forEach((node, index) => { node.textContent = originals[index]; });
+      await fit();
     }
   };
   const connectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: '', nickname }) + ')';
-  const kogConnectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: '', nickname, 'kog-code': kogTestCode }) + ')';
+  const kogConnectScript = '(' + fillForm.toString() + ')(' + JSON.stringify({ address, code: '', nickname, 'kog-code': '/login ' + kogTestCode }) + ')';
   const healthScript = '(' + checkConnection.toString() + ')()';
   const footerScript = '(' + checkFooter.toString() + ')()';
   const summaryScript = 'document.querySelector("#status [data-service]")?.dataset.service || ""';

@@ -15,10 +15,10 @@ const chooseLog = document.querySelector('#choose-log');
 const followText = document.querySelector('#follow-text');
 let logPath = '';
 const followLabels = {
-  en: ['Follow me', 'Browse…'],
-  ru: ['Следовать за мной', 'Обзор…'],
-  de: ['Mir folgen', 'Durchsuchen…'],
-  zh: ['跟随我', '浏览…'],
+  en: ['Follow me', 'Browse…', 'Set up the game log'],
+  ru: ['Следовать за мной', 'Обзор…', 'Настройка журнала игры'],
+  de: ['Mir folgen', 'Durchsuchen…', 'Spielprotokoll einrichten'],
+  zh: ['跟随我', '浏览…', '设置游戏日志'],
 };
 const followGuide = {
   en: ['To create the log, enter this in DDNet’s F1 console.', 'Restart DDNet. For a different log folder, use Browse.'],
@@ -40,7 +40,6 @@ function renderFollowMode() {
 }
 follow.addEventListener('change', () => {
   renderFollowMode();
-  void window.tee.sizeForFollowMode(follow.checked);
 });
 chooseLog.addEventListener('click', async () => {
   const path = await window.tee.chooseDdnetLog();
@@ -73,14 +72,31 @@ let available = null;
 let version = '';
 let accountState={state:'signed_out',account:null},activeConnection=false,activeAiChat;
 const login=document.querySelector('#account-login'),logout=document.querySelector('#account-logout'),refreshAccount=document.querySelector('#account-refresh'),aiChat=document.querySelector('#ai-chat');
+const manualAccess = document.querySelector('#manual-access');
+const accountStatus = document.querySelector('#account-status');
+const aiMode = document.querySelector('.ai-mode');
+const aiHint = document.querySelector('#ai-mode-hint');
+const accountLabels = {
+  en: { cancel:'Cancel sign-in', options:'Server password and guests', kog:'KoG login code', kogHint:'Paste the code from kog.tw, including /login if copied.' },
+  ru: { cancel:'Отменить вход', options:'Пароль сервера и гости', kog:'Код входа KoG', kogHint:'Вставь код с kog.tw. Можно вместе с /login.' },
+  de: { cancel:'Anmeldung abbrechen', options:'Serverpasswort und Gäste', kog:'KoG-Anmeldecode', kogHint:'Füge den Code von kog.tw ein, auch mit /login.' },
+  zh: { cancel:'取消登录', options:'服务器密码和访客', kog:'KoG 登录码', kogHint:'粘贴 kog.tw 的登录码，可以包含 /login。' },
+};
 function renderAccount(){
   const c=accountCopy[locale],a=accountState.account,pending=accountState.state==='pending';
-  login.textContent=c.login;logout.textContent=c.logout;refreshAccount.textContent=c.refresh;
-  login.hidden=Boolean(a);login.disabled=pending||activeConnection;logout.hidden=!a&&!pending;refreshAccount.hidden=!a;refreshAccount.disabled=activeConnection;
+  login.textContent=c.login;logout.textContent=pending?accountLabels[locale].cancel:c.logout;refreshAccount.textContent=c.refresh;
+  login.hidden=Boolean(a)||pending;login.disabled=activeConnection;logout.hidden=!a&&!pending;refreshAccount.hidden=!a;refreshAccount.disabled=activeConnection;
   const error=accountState.error;
   const mode=activeConnection&&typeof activeAiChat==='boolean'?activeAiChat:a?.aiChat;
-  document.querySelector('#account-status').textContent=pending?c.pending+' · '+accountState.challenge:error?(error==='secure_storage_unavailable'?c.storage:error==='login_timeout'?c.timeout:c.unavailable):a?a.name+' · '+(!a.verified?c.verification:mode?c.chat+' · '+a.dailyLimit+' '+c.unit:c.commands):c.signedOut;
-  aiChat.disabled=activeConnection||!a?.verified;document.querySelector('#ai-mode-label').textContent=c.mode;document.querySelector('#ai-mode-hint').textContent=c.hint+(a?.verified&&!a.aiChat?' '+c.waitingGrant:'');
+  accountStatus.hidden=!pending&&!error&&!a;
+  accountStatus.textContent=pending?c.pending+' · '+accountState.challenge:error?(error==='secure_storage_unavailable'?c.storage:error==='login_timeout'?c.timeout:c.unavailable):a?a.name+' · '+(!a.verified?c.verification:mode?c.chat+' · '+a.dailyLimit+' '+c.unit:c.commands):'';
+  aiMode.hidden=!a?.verified;
+  aiHint.hidden=!a?.verified||Boolean(a.aiChat);
+  aiMode.title=c.hint;
+  aiChat.disabled=activeConnection||!a?.verified;document.querySelector('#ai-mode-label').textContent=c.mode;aiHint.textContent=c.waitingGrant;
+  manualAccess.hidden=Boolean(a)||pending;
+  if(manualAccess.hidden){manualAccess.open=false;code.value='';}
+  connect.disabled=activeConnection||pending;
   document.querySelector('#manual-access-label').textContent=c.manual;
   code.required=false;nickname.required=Boolean(a)||follow.checked;
 }
@@ -110,6 +126,7 @@ function renderText() {
   renderFollowMode();
   followText.textContent = followLabels[locale][0];
   chooseLog.textContent = followLabels[locale][1];
+  document.querySelector('#follow-guide-label').textContent = followLabels[locale][2];
   const file = document.querySelector('#log-file');
   file.textContent = logPath || '%APPDATA%\\DDNet\\ai-tee-ddnet.log';
   file.title = file.textContent;
@@ -119,9 +136,10 @@ function renderText() {
   nickname.placeholder = copy('nicknameHint');
   guests.placeholder = copy('guestNames');
   const kog = kogCopy[locale];
-  document.querySelector('#kog-login-label').textContent = kog.title;
-  document.querySelector('#kog-code-label').textContent = kog.code;
-  document.querySelector('#kog-code-hint').textContent = kog.hint;
+  document.querySelector('#other-options-label').textContent = accountLabels[locale].options;
+  document.querySelector('#connection-options-label').textContent = accountLabels[locale].kog;
+  document.querySelector('#kog-code-hint').textContent = accountLabels[locale].kogHint;
+  document.querySelector('#guest-limit').textContent = { en:'up to 8', ru:'до 8', de:'bis zu 8', zh:'最多 8 个' }[locale];
   const detail = message.key ? copy(message.key) : translateStatus(message.text, locale);
   const summary = connectionSummaryCopy[locale];
   if (message.summary && Object.hasOwn(summary, message.summary)) {
@@ -188,6 +206,10 @@ login.addEventListener('click',()=>void window.tee.signIn(locale).catch(()=>{}))
 logout.addEventListener('click',()=>void window.tee.signOut().catch(()=>{}));
 refreshAccount.addEventListener('click',()=>void window.tee.refreshAccount().catch(()=>{}));
 renderText();
+new ResizeObserver(([entry]) => {
+  const height = Math.ceil(entry.borderBoxSize[0].blockSize);
+  void window.tee.fitContent(height);
+}).observe(document.querySelector('main'), { box: 'border-box' });
 function setStatus(next) { message = next; renderText(); }
 diagnostic.addEventListener('click', async () => {
   diagnosticState = await window.tee.copyDiagnostic().catch(() => false) ? 1 : 2;
@@ -206,12 +228,17 @@ window.tee.onStatus(({state,message,summary,kog,diagnostic: available,following,
   disconnect.disabled = !active && !following;
   renderAccount();
 });
-document.querySelector('form').addEventListener('submit', event => {
+document.querySelector('#game-connection').addEventListener('submit', event => {
   event.preventDefault();
+  if (activeConnection || accountState.state === 'pending') return;
   const secret = password.value;
   password.value = '';
   const access = code.value.trim();
-  if (!accountState.account&&!/^[\w.-]{1,700}$/.test(access)) { document.querySelector('#manual-access').open=true;setStatus({key:'badCode'}); return; }
+  if (!accountState.account&&!/^[\w.-]{1,700}$/.test(access)) {
+    if (manualAccess.open) { setStatus({key:'badCode'}); code.focus(); }
+    else login.focus();
+    return;
+  }
   const guestNames = [...new Set(guests.value.split(',').map(name => name.trim()).filter(Boolean))];
   if (guestNames.length > 8 || guestNames.some(name => name.length > 32)) {
     setStatus({key:'badGuests'});

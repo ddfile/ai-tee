@@ -3,6 +3,12 @@ import { isIPv4 } from 'node:net';
 const catalogUrl = 'https://info.ddnet.org/info';
 
 export const validKogCode = code => typeof code === 'string' && /^[A-Za-z0-9_.~+\/=-]{1,96}$/u.test(code);
+export function normalizeKogCode(input) {
+  if (typeof input !== 'string' || input.length > 120) return null;
+  const code = input.trim();
+  if (/^\/login$/iu.test(code)) return null;
+  return code.replace(/^\/login[ \t]+/iu, '');
+}
 
 export function createKogDirectory(fetchInfo = fetch, now = Date.now) {
   let saved;

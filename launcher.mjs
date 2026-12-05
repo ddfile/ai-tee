@@ -3,7 +3,7 @@ import {safeSkinCommandLink} from './game-skin-command.mjs';
 import {createLauncherAccount} from './launcher-account.mjs';
 import {accountCopy} from './ai-tee-account-copy.mjs';
 import { followGameLog } from './follow-game.mjs';
-import { createKogDirectory, isLocalSpectator, validKogCode, waitForKogSpectator } from './kog-login.mjs';
+import { createKogDirectory, isLocalSpectator, normalizeKogCode, validKogCode, waitForKogSpectator } from './kog-login.mjs';
 import { accessSync, constants, statSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell, safeStorage } from 'electron';
@@ -980,11 +980,11 @@ async function connect(address, password, code, ownerNickname, guests, kogCode =
 }
 
 const trusted = event => event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame;
-const launcherHeights = { compact: 790, follow: 875 };
+let resizeLock;
 let checkingConnection = false;
 app.whenReady().then(async () => {
   window = new BrowserWindow({
-    width:460,height:Math.min(launcherHeights.compact,screen.getPrimaryDisplay().workArea.height),resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
+    width:460,height:Math.min(535,screen.getPrimaryDisplay().workArea.height),resizable:false,autoHideMenuBar:true,backgroundColor:'#17181b',title:'AI Tee',icon:here('ai-tee.ico'),
     webPreferences:{preload:here('preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
   });
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
@@ -995,23 +995,21 @@ app.whenReady().then(async () => {
   ipcMain.handle('account-refresh',async event=>{if(trusted(event))await accountClient.refresh();});
   ipcMain.handle('account-sign-out',async event=>{if(!trusted(event))return;endFollowing();await stop();await accountClient.signOut();});
   void accountClient.refresh().catch(()=>{});
-  ipcMain.handle('size-for-follow-mode', async (event, enabled) => {
-    if (!trusted(event) || closing || typeof enabled !== 'boolean') return;
+  ipcMain.handle('fit-content', (event, contentHeight) => {
+    if (!trusted(event) || closing || !Number.isInteger(contentHeight) || contentHeight < 100 || contentHeight > 1600) return;
     const bounds = window.getBounds();
     const { y, height: available } = screen.getDisplayMatching(bounds).workArea;
-    const height = Math.min(available, enabled ? launcherHeights.follow : launcherHeights.compact);
+    const titleBar = Math.max(0, bounds.height - window.getContentBounds().height);
+    const height = Math.min(available, contentHeight + titleBar + 2);
     const top = Math.max(y, Math.min(bounds.y, y + available - height));
     if (bounds.height !== height || bounds.y !== top) {
+      clearTimeout(resizeLock);
       window.setResizable(true);
-      try {
-        window.setMinimumSize(0,0);
-        window.setMaximumSize(0,0);
-        window.setBounds({ ...bounds, y: top, height });
-        // Let Windows deliver the content resize before fixing the frame size.
-        await new Promise(resolve=>setTimeout(resolve,80));
-      } finally {
+      window.setBounds({ ...bounds, y: top, height });
+      // Let Windows deliver the content resize before fixing the frame size.
+      resizeLock = setTimeout(() => {
         if(!window.isDestroyed())window.setResizable(false);
-      }
+      }, 100);
     }
   });
   ipcMain.handle('connect', async (event, {address,password,code,nickname,guests,follow,language,aiChat,kogCode = ''} = {}) => {
@@ -1022,6 +1020,7 @@ app.whenReady().then(async () => {
         Array.isArray(guests) && guests.length <= 8 && guests.every(name => typeof name === 'string' && name.length <= 32)) {
       if (session || following || closing) return;
       launcherLanguage = /^(en|ru|de|zh)$/.test(language || '') ? language : 'en';
+      kogCode = normalizeKogCode(kogCode);
       if (kogCode !== '' && !validKogCode(kogCode)) {
         show('error', 'Enter only the KoG in-game login code.');
         return;
@@ -1123,7 +1122,7 @@ app.whenReady().then(async () => {
     event.preventDefault();
     closing = true;
     accountClient.cancel();
-    void stop().finally(() => window.destroy());
+    void stop().then(() => accountClient.close()).finally(() => window.destroy());
   });
   await window.loadFile(here('launcher.html'));
 });
